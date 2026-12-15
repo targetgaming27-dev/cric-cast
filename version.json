@@ -1,6 +1,6 @@
 {
-  "versionCode": 10,
-  "versionName": "1.9",
-  "apkUrl": "https://github.com/targetgaming27-dev/cric-cast/releases/download/v1.9/CricCast.apk",
-  "notes": "CricHeroes स्कोर अब हर 8 सेकंड में अपने-आप अपडेट होगा (पहले एक बार आकर अटक जाता था) — 🔴 LIVE के साथ आख़िरी चेक का समय भी दिखेगा। इंटरफ़ेस साफ़ और प्रोफ़ेशनल फ़ॉन्ट के साथ। होम से App Update सेक्शन हटा दिया, अपडेट पॉपअप ऐप खोलने पर आएगा। / CricHeroes score now auto-updates every 8 seconds with a live indicator; cleaner professional interface; update section removed from home (popup on open remains)."
+  "versionCode": 11,
+  "versionName": "2.0",
+  "apkUrl": "https://github.com/targetgaming27-dev/cric-cast/releases/download/v2.0/CricCast.apk",
+  "notes": "नया CRIC CAST लोगो — ऐप आइकन, स्प्लैश और होम हेडर पर नया बैंगनी-सुनहरा बैट्समैन लोगो। / New CRIC CAST logo on app icon, splash and home header."
 }
