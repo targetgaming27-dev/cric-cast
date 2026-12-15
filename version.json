@@ -1,6 +1,6 @@
 {
-  "versionCode": 8,
-  "versionName": "1.7",
-  "apkUrl": "https://github.com/targetgaming27-dev/cric-cast/releases/download/v1.7/CricCast.apk",
-  "notes": "Live screen cleanup: H/R circles, REPLAY, BALL and pause buttons removed, FILTER renamed to TICKER with ticker/strip/design panel, overlap fixes in preview pill, status bar and score strip CRR."
+  "versionCode": 9,
+  "versionName": "1.8",
+  "apkUrl": "https://github.com/targetgaming27-dev/cric-cast/releases/download/v1.8/CricCast.apk",
+  "notes": "ऐप के अंदर अपडेट अब GitHub से अपने-आप मिलेगा — नया वर्शन आते ही ऐप खोलने पर UPDATE पॉपअप दिखेगा। / In-app updates now come from GitHub: when a new version is released, the UPDATE popup appears on app open."
 }
