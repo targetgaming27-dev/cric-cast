@@ -1,6 +1,6 @@
 {
-  "versionCode": 11,
-  "versionName": "2.0",
-  "apkUrl": "https://github.com/targetgaming27-dev/cric-cast/releases/download/v2.0/CricCast.apk",
-  "notes": "नया CRIC CAST लोगो — ऐप आइकन, स्प्लैश और होम हेडर पर नया बैंगनी-सुनहरा बैट्समैन लोगो। / New CRIC CAST logo on app icon, splash and home header."
+  "versionCode": 12,
+  "versionName": "2.1",
+  "apkUrl": "https://github.com/targetgaming27-dev/cric-cast/releases/download/v2.1/CricCast.apk",
+  "notes": "कैमरा अब पूरी फुल स्क्रीन में खुलेगा — किनारों पर काली पट्टी नहीं, ज़ूम बार छोटा और नीचे। / Camera now opens full-screen edge-to-edge, smaller zoom bar near bottom."
 }
