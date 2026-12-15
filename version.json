@@ -1,6 +1,6 @@
 {
-  "versionCode": 12,
-  "versionName": "2.1",
-  "apkUrl": "https://github.com/targetgaming27-dev/cric-cast/releases/download/v2.1/CricCast.apk",
-  "notes": "कैमरा अब पूरी फुल स्क्रीन में खुलेगा — किनारों पर काली पट्टी नहीं, ज़ूम बार छोटा और नीचे। / Camera now opens full-screen edge-to-edge, smaller zoom bar near bottom."
+  "versionCode": 14,
+  "versionName": "2.3",
+  "apkUrl": "https://github.com/targetgaming27-dev/cric-cast/releases/download/v2.3/CricCast.apk",
+  "notes": "नया Broadcast Orange स्कोर स्ट्रिप (ऑरेंज/ब्राउन/सिल्वर, अंतरराष्ट्रीय मैच जैसा) + फुल SCORECARD ओवरले (TICKER/मेन्यू से ऑन/ऑफ़) + NEW BATSMAN/OUT/NEW BOWLER/BOWLER RETURN कार्ड। International Blue टेम्पलेट भी उपलब्ध। / Broadcast Orange strip + full scorecard overlay + player cards."
 }
