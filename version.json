@@ -1,6 +1,6 @@
 {
-  "versionCode": 18,
-  "versionName": "2.7",
-  "apkUrl": "https://github.com/targetgaming27-dev/cric-cast/releases/download/v2.7/CricCast.apk",
-  "notes": "ऐप खुलने की समस्या ठीक की गई — हल्की स्प्लैश/बैनर इमेज और तेज़ होम स्क्रीन। / Fixed app-opening issue with lighter splash/banner images."
+  "versionCode": 19,
+  "versionName": "2.8",
+  "apkUrl": "https://github.com/targetgaming27-dev/cric-cast/releases/download/v2.8/CricCast.apk",
+  "notes": "ऐप खुलने की समस्या का पक्का इलाज — क्रैश सुरक्षा और एरर स्क्रीन। / Crash-safety fix for app-opening issue."
 }
