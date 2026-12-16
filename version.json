@@ -1,6 +1,6 @@
 {
-  "versionCode": 17,
-  "versionName": "2.6",
-  "apkUrl": "https://github.com/targetgaming27-dev/cric-cast/releases/download/v2.6/CricCast.apk",
-  "notes": "नया सुनहरा C लोगो, होम बैनर, खुलते ही एनिमेशन वाली फोटो, FOUR/SIX/WICKET/FIFTY/CENTURY एनिमेशन और slow-motion REPLAY। / New gold C logo, home banner, animated splash, event animations and slow-motion replay."
+  "versionCode": 18,
+  "versionName": "2.7",
+  "apkUrl": "https://github.com/targetgaming27-dev/cric-cast/releases/download/v2.7/CricCast.apk",
+  "notes": "ऐप खुलने की समस्या ठीक की गई — हल्की स्प्लैश/बैनर इमेज और तेज़ होम स्क्रीन। / Fixed app-opening issue with lighter splash/banner images."
 }
