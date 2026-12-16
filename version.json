@@ -1,6 +1,6 @@
 {
-  "versionCode": 14,
-  "versionName": "2.3",
-  "apkUrl": "https://github.com/targetgaming27-dev/cric-cast/releases/download/v2.3/CricCast.apk",
-  "notes": "नया Broadcast Orange स्कोर स्ट्रिप (ऑरेंज/ब्राउन/सिल्वर, अंतरराष्ट्रीय मैच जैसा) + फुल SCORECARD ओवरले (TICKER/मेन्यू से ऑन/ऑफ़) + NEW BATSMAN/OUT/NEW BOWLER/BOWLER RETURN कार्ड। International Blue टेम्पलेट भी उपलब्ध। / Broadcast Orange strip + full scorecard overlay + player cards."
+  "versionCode": 17,
+  "versionName": "2.6",
+  "apkUrl": "https://github.com/targetgaming27-dev/cric-cast/releases/download/v2.6/CricCast.apk",
+  "notes": "नया सुनहरा C लोगो, होम बैनर, खुलते ही एनिमेशन वाली फोटो, FOUR/SIX/WICKET/FIFTY/CENTURY एनिमेशन और slow-motion REPLAY। / New gold C logo, home banner, animated splash, event animations and slow-motion replay."
 }
