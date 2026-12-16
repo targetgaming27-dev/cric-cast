@@ -1,6 +1,1 @@
-{
-  "versionCode": 19,
-  "versionName": "2.8",
-  "apkUrl": "https://github.com/targetgaming27-dev/cric-cast/releases/download/v2.8/CricCast.apk",
-  "notes": "ऐप खुलने की समस्या का पक्का इलाज — क्रैश सुरक्षा और एरर स्क्रीन। / Crash-safety fix for app-opening issue."
-}
+{"apkUrl":"https://github.com/targetgaming27-dev/cric-cast/releases/download/v3.6/CricCast.apk","notes":"Clean transparent CricCast logo on home screen. Live Setup sheet on GO LIVE.","versionCode":27,"versionName":"3.6"}
