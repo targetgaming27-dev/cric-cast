@@ -1,0 +1,9 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="42dp" android:height="30dp"
+    android:viewportWidth="48" android:viewportHeight="34">
+    <!-- Asal YouTube jaisa: laal gol-kone wala dibba, safed play triangle -->
+    <path android:fillColor="#FF0033"
+        android:pathData="M12,2 L36,2 A10,8 0 0 1 46,10 L46,24 A10,8 0 0 1 36,32 L12,32 A10,8 0 0 1 2,24 L2,10 A10,8 0 0 1 12,2 Z"/>
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M20,10 L34,17 L20,24 Z"/>
+</vector>

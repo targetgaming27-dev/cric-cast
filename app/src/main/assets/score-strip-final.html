@@ -1,0 +1,43 @@
+<!-- CRIC CAST SCORE STRIP - IS CODE MEIN KUCH CHANGE MAT KARNA -->
+<div id="scoreStrip">
+  <div class="part team"><span id="teamName">MARUDI</span></div>
+  <div class="part score"><span id="score">142/4</span><small><span id="overs">14.3</span> OVERS</small></div>
+  <div class="part players">
+    <div><div id="bat1">A. KUMAR * &nbsp; 67 (38)</div><div id="bat2">R. SINGH &nbsp; 24 (15)</div></div>
+    <div class="divider"></div>
+    <div><div id="bowler">S. PATEL</div><div id="bowlFig">2/28 (3.3)</div></div>
+  </div>
+  <div class="part thisover"><small>THIS OVER</small><div id="balls"><i>1</i><i>4</i><i>•</i><i>6</i><i></i><i></i></div></div>
+  <div class="part needoff"><div><small id="label1">NEED</small><b id="value1">40</b></div><div class="divider dark"></div><div><small id="label2">OFF</small><b id="value2">33</b></div></div>
+</div>
+
+<style>
+#scoreStrip{position:absolute;left:12px;right:12px;bottom:12px;height:64px;display:flex;font-family:Arial,sans-serif;font-weight:900;overflow:hidden;filter:drop-shadow(0 3px 6px rgba(0,0,0,.5));z-index:50}
+#scoreStrip .part{display:flex;align-items:center;justify-content:center;color:#fff;clip-path:polygon(18px 0,100% 0,calc(100% - 18px) 100%,0 100%);margin-left:-14px;padding:0 22px;box-sizing:border-box;white-space:nowrap}
+#scoreStrip .team{flex:0 0 23%;margin-left:0;background:linear-gradient(135deg,#0070ff,#003bb5);font-size:26px;clip-path:polygon(18px 0,100% 0,calc(100% - 18px) 100%,0 100%,8px 50%)}
+#scoreStrip .score{flex:0 0 15%;background:linear-gradient(#fff,#dfe8f5);color:#06265c;flex-direction:column;line-height:1}
+#scoreStrip .score span{font-size:30px}#scoreStrip .score small{font-size:11px;color:#0057d9;margin-top:3px}
+#scoreStrip .players{flex:1;background:linear-gradient(#06264d,#010d20);font-size:15px;justify-content:space-evenly}
+#scoreStrip .divider{width:2px;height:38px;background:#5b83b3}
+#scoreStrip .thisover{flex:0 0 16%;background:linear-gradient(135deg,#0066ee,#003bb5);flex-direction:column}
+#scoreStrip .thisover small{font-size:11px;color:#bfe0ff;letter-spacing:1px}
+#scoreStrip #balls{display:flex;gap:5px;margin-top:5px}
+#scoreStrip #balls i{width:24px;height:24px;border:2px solid #9fd0ff;border-radius:6px;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:14px}
+#scoreStrip .needoff{flex:0 0 17%;background:linear-gradient(135deg,#ffab2e,#ff7a00);color:#111;justify-content:space-evenly;clip-path:polygon(18px 0,calc(100% - 10px) 0,100% 50%,calc(100% - 10px) 100%,0 100%)}
+#scoreStrip .needoff div{text-align:center;line-height:1}
+#scoreStrip .needoff small{display:block;font-size:11px}
+#scoreStrip .needoff b{font-size:26px}
+#scoreStrip .divider.dark{background:#8a4a00}
+</style>
+
+<script>
+// First innings ke liye: setInnings(1, "9.86", "197")
+// Second innings ke liye: setInnings(2, need, offBalls)
+function setInnings(innings, value1, value2){
+  document.getElementById('label1').textContent = innings===1 ? 'CRR' : 'NEED';
+  document.getElementById('label2').textContent = innings===1 ? 'PROJ' : 'OFF';
+  document.getElementById('value1').textContent = value1;
+  document.getElementById('value2').textContent = value2;
+}
+</script>
+<!-- CRIC CAST SCORE STRIP KHATAM -->

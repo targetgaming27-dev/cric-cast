@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- v6.6: YouTube login loopback server foreground service me chalta
+         hai taaki browser khulne par app background me band na ho -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Bluetooth microphone routing (v1.6 settings panel) -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+    <!-- In-app update: lets the app ask Android to install a downloaded update APK.
+         The user still confirms every install; nothing installs silently. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
+    <application
+        android:name=".CrashApp"
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="CRIC CAST"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.CricCast"
+        android:usesCleartextTraffic="false"
+        android:largeHeap="true">
+
+        <!-- Splash (v1.5): Royal purple logo screen, then home + update check. -->
+        <activity
+            android:name=".SplashActivity"
+            android:exported="true"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.CricCast.Splash">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- v6.22: choti live window (PiP) — dusra app khule,
+             live kate nahi -->
+        <activity
+            android:name=".MainActivity"
+            android:supportsPictureInPicture="true"
+            android:resizeableActivity="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:screenOrientation="portrait">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.askar.criccast" android:host="oauth2redirect" />
+                <data android:scheme="com.askar.criccast" android:host="facebook-auth" />
+            </intent-filter>
+        </activity>
+
+        <activity android:name=".CrashActivity" android:exported="false" android:process=":crash" />
+
+        <!-- v6.6: YouTube login ke time loopback server zinda rakhta hai -->
+        <service
+            android:name=".OAuthLoopbackService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+
+        <!-- Serves the downloaded update APK to the package installer -->
+        <provider
+            android:name=".UpdateFileProvider"
+            android:authorities="com.askar.criccast.updateprovider"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+    </application>
+</manifest>

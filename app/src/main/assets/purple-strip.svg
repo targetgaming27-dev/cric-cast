@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1920" height="143" viewBox="0 0 1920 143">
+<style>@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@700&amp;display=swap');</style>
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a1872"/><stop offset=".55" stop-color="#27104f"/><stop offset="1" stop-color="#170a33"/></linearGradient>
+<linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="10" y1="0" x2="1913" y2="0"><stop offset="0" stop-color="#f04fd8"/><stop offset=".5" stop-color="#8b6cff"/><stop offset="1" stop-color="#22e0f2"/></linearGradient>
+<linearGradient id="cy" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#a6f4ff"/><stop offset="1" stop-color="#57d8f5"/></linearGradient>
+<linearGradient id="b1" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#28217a"/><stop offset="1" stop-color="#161046"/></linearGradient>
+<linearGradient id="b2" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#651888"/><stop offset="1" stop-color="#3a0b50"/></linearGradient>
+<clipPath id="o"><polygon points="10,36 40,7 1881,7 1913,43 1913,99 1881,135 40,135 10,106"/></clipPath>
+</defs>
+
+<!-- मुख्य स्ट्रिप -->
+<polygon points="10,36 40,7 1881,7 1913,43 1913,99 1881,135 40,135 10,106" fill="url(#bg)"/>
+<g clip-path="url(#o)">
+<rect y="7" width="1920" height="44" fill="#fff" opacity=".045"/>
+<path d="M1745 7H1913V135H1700Z" fill="#0d0622" opacity=".45"/>
+<path d="M1737 7h8l-45 128h-8Z" fill="url(#edge)" opacity=".8"/>
+</g>
+<polygon points="10,36 40,7 1881,7 1913,43 1913,99 1881,135 40,135 10,106" fill="none" stroke="url(#edge)" stroke-width="4" stroke-linejoin="round"/>
+
+<!-- बॉक्स -->
+<polygon points="345,11 551,11 530,71 551,131 324,131 324,35" fill="url(#cy)"/>
+<g stroke="#8058ee" stroke-width="2.5">
+<polygon points="555,35 573,17 782,17 804,39 804,103 782,125 573,125 555,107" fill="url(#b1)"/>
+<polygon points="811,35 829,17 1042,17 1063,39 1063,103 1042,125 829,125 811,107" fill="url(#b2)"/>
+<polygon points="1287,71 1309,17 1689,17 1710,71 1689,125 1309,125" fill="url(#b1)"/>
+</g>
+
+<!-- बैट आइकन -->
+<g fill="#fff" transform="translate(827,62) rotate(-45)">
+<rect y="-12" width="30" height="12" rx="1"/><rect x="34" y="-12" width="9" height="12" rx="1"/>
+</g>
+
+<!-- ओवर की गेंदें -->
+<circle cx="1331" cy="46" r="14" fill="#22d3ee"/>
+<g fill="#0e0a30" stroke="#8058ee" stroke-width="2">
+<rect x="1326" y="74" width="48" height="42" rx="9"/>
+<rect x="1385" y="74" width="48" height="42" rx="9"/>
+<rect x="1444" y="74" width="48" height="42" rx="9"/>
+<rect x="1502" y="74" width="48" height="42" rx="9"/>
+<rect x="1561" y="74" width="48" height="42" rx="9"/>
+<rect x="1620" y="74" width="48" height="42" rx="9"/>
+</g>
+
+<!-- नाम -->
+<text text-anchor="middle" font-family="Poppins, sans-serif" font-weight="700" font-size="42" fill="#fff">
+<tspan x="1810" y="66">Cric</tspan><tspan x="1810" y="111" fill="#ffc400">Cast</tspan>
+</text>
+</svg>
