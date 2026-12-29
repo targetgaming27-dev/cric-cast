@@ -61,19 +61,21 @@ object StripRenderer {
         "Emerald Teal", "Neon Purple", "CricCast Default", "Hara-Sona",
         "CRIC CAST Strip", "Blue-White-Orange", "Final Score Strip",
         "Purple PNG Strip", "Peeli Strip", "Navy-Yellow CricCast Strip",
-        "CRIC CAST Navy-Yellow Strip", "Purple Cyan Strip", "Score Strip 1920",
-        "Purple Strip", "Black-Red Strip")
+        "CRIC CAST Navy-Yellow Strip", "Purple Cyan Strip", "CricCast Default",
+        "Purple Strip", "Black-Red Strip", "Green Strip")
     // v6.71 (Askar): Neon Purple, CRIC CAST Strip aur
     // Blue-White-Orange hata di; nayi Purple PNG Strip jodi.
     // Kul 7: Final, Default, Hara-Sona, Dark Blue-White,
     // Black-Red, Emerald Teal, Purple PNG.
     // v6.94 (Askar): 1 aur 5 ke siva saari strip hata do —
     // sirf 1. Score Strip 1920 aur 2. Final Score Strip.
-    // v6.95 (Askar): nayi purple strip teesri, black-red
-    // strip chothi jod do — 1 Score Strip 1920, 2 Final
-    // Score Strip, 3 Purple Strip, 4 Black-Red Strip.
-    // Default app khulte strip 1 hi rahegi.
-    val STRIP_DESIGN_ORDER = listOf(15, 9, 16, 17)
+    // v6.95 (Askar): purple teesri, black-red chothi.
+    // v7.2 (Askar): 1 number strip ki jagah nayi CricCast
+    // Default strip (1800x100 file), purani Score Strip
+    // 1920 hata di; Green strip panchvi jodi — kul 5:
+    // 1 CricCast Default, 2 Final Score, 3 Purple,
+    // 4 Black-Red, 5 Green. Default strip 1 hi rahegi.
+    val STRIP_DESIGN_ORDER = listOf(15, 9, 16, 17, 18)
 
     // v6.42 (Askar ki bheji PNG): asal PNG hi background hai,
     // design dobara nahi banaya — sirf khali jagah me live
@@ -174,6 +176,14 @@ object StripRenderer {
             secondary = Color.rgb(255, 92, 92),
             muted = Color.rgb(216, 216, 222),
             rowA = Color.rgb(38, 38, 42), rowB = Color.rgb(24, 24, 28))
+        // v7.2 Green strip matching set (hara body, lime accent)
+        18 -> Palette(
+            bodyHi = Color.rgb(15, 90, 56), bodyLo = Color.rgb(4, 48, 29),
+            accent = Color.rgb(198, 242, 78), accentDeep = Color.rgb(169, 217, 74),
+            accentText = Color.rgb(4, 48, 29),
+            secondary = Color.rgb(198, 242, 78),
+            muted = Color.rgb(183, 197, 227),
+            rowA = Color.rgb(13, 78, 48), rowB = Color.rgb(6, 56, 34))
         else -> Palette(
             bodyHi = Color.rgb(8, 44, 110), bodyLo = Color.rgb(3, 18, 48),
             accent = Color.rgb(255, 196, 0), accentDeep = Color.rgb(245, 158, 11),
@@ -433,7 +443,7 @@ object StripRenderer {
                 12 -> w * 172f * 0.6f / 2300f // Askar code scaleY
                 13 -> (w - scMargin * 2) * 151f / 2048f
                 14 -> (w - scMargin * 2) * 143f / 1920f
-                15 -> (w - scMargin * 2) * 200f / 1920f
+                15, 18 -> (w - scMargin * 2) * 100f / 1800f // Askar file 1800x100 exact
                 16 -> (w - scMargin * 2) * 143f / 1920f // Askar SVG 1920x143 exact
                 17 -> (w - scMargin * 2) * 169f / 2290f // Askar black_red 2290x169 exact
                 else -> h * 0.105f }
@@ -468,7 +478,7 @@ object StripRenderer {
             12 -> w * 172f * 0.6f / 2300f // Askar code scaleY innerWidth*0.6/2300
             13 -> (w - stripMargin * 2) * 151f / 2048f // asal image aspect
             14 -> (w - stripMargin * 2) * 143f / 1920f // asal image aspect
-            15 -> (w - stripMargin * 2) * 200f / 1920f // Askar file 1920x200 exact
+            15, 18 -> (w - stripMargin * 2) * 100f / 1800f // Askar file 1800x100 exact
             16 -> (w - stripMargin * 2) * 143f / 1920f // Askar SVG 1920x143 exact
             17 -> (w - stripMargin * 2) * 169f / 2290f // Askar black_red 2290x169 exact
             else -> h * 0.118f
@@ -940,7 +950,8 @@ object StripRenderer {
         // alag-alag gol capsule, channel wali jagah ged + CricCast
         // app ki purani strip jaisa.
         if (design == 9) { drawFinalStripPreview(c, rect); return }
-        if (design == 15) { drawScoreStrip1920(c, rect, s); return }
+        if (design == 15) { drawDefaultStrip1800(c, rect, s, green = false); return }
+        if (design == 18) { drawDefaultStrip1800(c, rect, s, green = true); return }
         if (design == 16) { drawPurpleStrip(c, rect, s); return }
         if (design == 17) { drawBlackRedStrip(c, rect, s); return }
         // v4.6: score shuru hone se pehle strip ekdam saaf/khali —
@@ -963,7 +974,7 @@ object StripRenderer {
             12 -> 0.80f * 172f * 0.6f / 2300f
             13 -> 0.972f * 129f / 2048f
             14 -> 0.972f * 143f / 1920f
-            15 -> 0.972f * 200f / 1920f
+            15, 18 -> 0.972f * 100f / 1800f
             16 -> 0.972f * 143f / 1920f
             17 -> 0.972f * 169f / 2290f; else -> 0.105f }).toInt().coerceAtLeast(40)
         val bmp = Bitmap.createBitmap(width, stripH, Bitmap.Config.ARGB_8888)
@@ -988,7 +999,7 @@ object StripRenderer {
             12 -> 0.972f * 167f / 2048f
             13 -> 0.972f * 129f / 2048f
             14 -> 0.972f * 143f / 1920f
-            15 -> 0.972f * 200f / 1920f
+            15, 18 -> 0.972f * 100f / 1800f
             16 -> 0.972f * 143f / 1920f
             17 -> 0.972f * 169f / 2290f; else -> 0.085f }
         val height = (stripH * 1.35f).toInt().coerceAtLeast(90)
@@ -1064,81 +1075,183 @@ object StripRenderer {
      */
 
 
-    // v6.92 (Askar file score-strip exact, 1920x200): SVG
-    // viewBox 0 31.3 2576 268.34 waisa hi, safed background
-    // bilkul nahi (transparent), sirf live text code jagah par.
-    private fun drawScoreStrip1920(c: Canvas, rect: RectF, s: ScoreState) {
-        val x=rect.left; val top=rect.top; val w=rect.width(); val sh=rect.height()
-        fun fx(v:Float)=x+w*v/2576f
-        fun fy(v:Float)=top+sh*(v-31.3f)/268.34f
-        fun fs(v:Float)=sh*v/268.34f
-        fun fw(v:Float)=w*v/2576f
-        fun path(block:Path.()->Unit)=Path().apply(block)
-        val barPath=Path().apply{
-            moveTo(fx(135f),fy(91f));lineTo(fx(2465f),fy(91f))
-            quadTo(fx(2505f),fy(91f),fx(2498f),fy(125f));lineTo(fx(2478f),fy(205f))
-            quadTo(fx(2468f),fy(240f),fx(2430f),fy(240f));lineTo(fx(110f),fy(240f))
-            quadTo(fx(70f),fy(240f),fx(77f),fy(207f));lineTo(fx(97f),fy(127f))
-            quadTo(fx(107f),fy(91f),fx(135f),fy(91f));close()}
-        c.save(); c.clipPath(barPath)
-        val navyP=paint(Color.rgb(24,42,82),1f).apply{shader=LinearGradient(0f,fy(80f),0f,fy(250f),Color.rgb(24,42,82),Color.rgb(10,18,48),Shader.TileMode.CLAMP)}
-        c.drawRect(fx(0f),fy(80f),fx(2576f),fy(250f),navyP)
-        val blueP=paint(Color.rgb(31,76,147),1f).apply{shader=LinearGradient(fx(0f),0f,fx(510f),0f,Color.rgb(31,76,147),Color.rgb(20,38,79),Shader.TileMode.CLAMP)}
-        c.drawPath(path{moveTo(fx(0f),fy(91f));lineTo(fx(510f),fy(91f));lineTo(fx(465f),fy(240f));lineTo(fx(0f),fy(240f));close()},blueP)
-        val ring=paint(Color.argb(18,255,255,255),1f).apply{style=Paint.Style.STROKE;strokeWidth=fs(3f)}
-        for(r in listOf(90,112,134,156,178,200,222,244)) c.drawCircle(fx(110f),fy(290f),fw(r.toFloat()),ring)
-        fun goldShape(points:List<Pair<Float,Float>>,color:Int,grad:Boolean=false){
-            val pp=Path(); points.forEachIndexed{i,(px,py)-> if(i==0)pp.moveTo(fx(px),fy(py)) else pp.lineTo(fx(px),fy(py))}; pp.close()
-            val paint=paint(color,1f); if(grad) paint.shader=LinearGradient(0f,fy(91f),0f,fy(240f),Color.rgb(255,208,58),Color.rgb(243,181,0),Shader.TileMode.CLAMP)
-            c.drawPath(pp,paint)
-        }
-        // gold side shadows + gold blocks (code paths, quad approximated by points)
-        goldShape(listOf(524f to 91f,540f to 91f,511f to 112f,481f to 218f,455f to 240f,439f to 240f,469f to 218f,499f to 112f),Color.rgb(110,100,40))
-        goldShape(listOf(536f to 91f,733f to 91f,716f to 110f,686f to 220f,662f to 240f,469f to 240f,486f to 220f,518f to 110f),Color.rgb(255,208,58),true)
-        goldShape(listOf(1903f to 91f,1919f to 91f,1890f to 112f,1860f to 218f,1834f to 240f,1818f to 240f,1848f to 218f,1878f to 112f),Color.rgb(110,100,40))
-        goldShape(listOf(1915f to 91f,2264f to 91f,2250f to 110f,2222f to 220f,2202f to 240f,1848f to 240f,1865f to 220f,1897f to 110f),Color.rgb(255,208,58),true)
-        val shine=paint(Color.argb(89,255,255,255),1f).apply{style=Paint.Style.STROKE;strokeWidth=fs(5f)}
-        c.drawPath(path{moveTo(fx(1935f),fy(91f));quadTo(fx(1924f),fy(95f),fx(1919f),fy(112f));lineTo(fx(1889f),fy(220f));quadTo(fx(1884f),fy(238f),fx(1872f),fy(240f))},shine)
-        c.drawPath(path{moveTo(fx(1953f),fy(91f));quadTo(fx(1942f),fy(95f),fx(1937f),fy(112f));lineTo(fx(1907f),fy(220f));quadTo(fx(1902f),fy(238f),fx(1890f),fy(240f))},shine)
-        c.restore()
-        c.drawPath(barPath,paint(Color.argb(46,255,255,255),1f).apply{style=Paint.Style.STROKE;strokeWidth=fs(3f)})
-        val div=paint(Color.argb(56,255,255,255),1f).apply{strokeWidth=fs(3f)}
-        c.drawLine(fx(1205f),fy(119f),fx(1205f),fy(211f),div)
-        c.drawLine(fx(1519f),fy(119f),fx(1519f),fy(211f),div)
-        // bat + ball marks code jaise
-        val gold=Color.rgb(245,184,0)
-        c.drawPath(path{moveTo(fx(750f),fy(143f));lineTo(fx(772f),fy(118f));lineTo(fx(787f),fy(131f));lineTo(fx(765f),fy(157f));close()},paint(gold,1f))
-        c.drawPath(path{moveTo(fx(772f),fy(125f));lineTo(fx(780f),fy(115f));lineTo(fx(787f),fy(121f));lineTo(fx(779f),fy(131f));close()},paint(gold,1f))
-        c.drawCircle(fx(1271f),fy(135f),fw(16f),paint(gold,1f))
-        val seam=paint(Color.rgb(20,33,74),1f).apply{style=Paint.Style.STROKE;strokeWidth=fs(3f)}
-        c.drawPath(path{moveTo(fx(1257f),fy(141f));quadTo(fx(1275f),fy(141f),fx(1281f),fy(121f))},seam)
-        c.drawPath(path{moveTo(fx(1262f),fy(148f));quadTo(fx(1281f),fy(146f),fx(1286f),fy(126f))},seam)
-        c.drawCircle(fx(2298f),fy(165f),fw(30f),paint(gold,1f))
-        val seam2=paint(Color.rgb(20,33,74),1f).apply{style=Paint.Style.STROKE;strokeWidth=fs(5f)}
-        c.drawPath(path{moveTo(fx(2278f),fy(176f));quadTo(fx(2306f),fy(178f),fx(2316f),fy(144f))},seam2)
-        c.drawPath(path{moveTo(fx(2286f),fy(190f));quadTo(fx(2322f),fy(186f),fx(2322f),fy(154f))},seam2)
-        val navy=Color.rgb(10,18,48); val muted=Color.rgb(185,198,232)
-        if(!s.scoreStarted){
-            fitText(c,"CRICCAST",fx(315f),fy(180f),fw(174f),Color.WHITE,fs(45f),Paint.Align.CENTER)
-            fitText(c,"ADD MATCH LINK",fx(2060f),fy(182f),fw(360f),navy,fs(49f),Paint.Align.CENTER)
-        } else {
-            fitText(c,s.teamName.trim().uppercase(Locale.ROOT).ifBlank{"-"},fx(315f),fy(180f),fw(360f),Color.WHITE,fs(45f),Paint.Align.CENTER)
-            fitText(c,"${s.runs}/${s.wickets}",fx(610f),fy(178f),fw(220f),navy,fs(62f),Paint.Align.CENTER)
-            fitText(c,"${batterDisplayName(s.striker.name)} ${batterFig(s.striker,true)}",fx(800f),fy(150f),fw(390f),Color.WHITE,fs(42f))
-            fitText(c,"${batterDisplayName(s.nonStriker.name)} ${batterFig(s.nonStriker,false)}",fx(800f),fy(205f),fw(390f),muted,fs(38f))
-            fitText(c,batterDisplayName(s.bowler.name),fx(1300f),fy(150f),fw(210f),Color.WHITE,fs(42f))
-            fitText(c,s.bowler.figuresDashText,fx(1300f),fy(205f),fw(210f),muted,fs(38f))
-            fitText(c,"${s.oversText} OV",fx(1700f),fy(180f),fw(300f),Color.WHITE,fs(50f),Paint.Align.CENTER)
-            val link=when{
-                s.matchResult.isNotBlank()||(s.isChase&&s.ballsLeft==0)-> if(s.matchResult.contains("TIED"))"MATCH TIED" else "RESULT"
-                s.isChase->"NEED ${s.runsNeeded} IN ${s.ballsLeft}"
-                else->"CRR "+if(s.legalBalls>0)String.format(Locale.US,"%.2f",s.crr) else "0.00"
+    // v7.2 (Askar file criccast-strip_1_f2tn.html "CricCast
+    // Default Strip" + criccast-strip-green_3_lebq.html
+    // "CricCast Green Strip", dono viewBox 1800x100): file
+    // jaisi hai waisi geometry/rang, safed background nahi
+    // (transparent), sirf live score text code wali jagah.
+    // Purani strip 1 Score Strip 1920 hata di, ye nayi strip
+    // 1 (default) hai, Green panchvi hai.
+    // [short box][team][score/overs][batters][bowler]
+    // [THIS OVER gole][CRR/NEED][ball + CricCast]
+    private fun drawDefaultStrip1800(c: Canvas, rect: RectF, s: ScoreState, green: Boolean) {
+        val x = rect.left; val top = rect.top
+        val w = rect.width(); val sh = rect.height()
+        fun fx(v: Float) = x + w * v / 1800f
+        fun fy(v: Float) = top + sh * v / 100f
+        fun fs(v: Float) = sh * v / 100f
+        fun fw(v: Float) = w * v / 1800f
+        // file ke rang, ek bhi badla nahi
+        val dark = if (green) Color.rgb(4, 48, 29) else Color.rgb(10, 23, 48)      // #04301d / #0a1730
+        val bodyHi = if (green) Color.rgb(15, 90, 56) else Color.rgb(24, 42, 85)   // #0f5a38 / #182a55
+        val bodyLo = if (green) Color.rgb(4, 48, 29) else Color.rgb(10, 20, 51)    // #04301d / #0a1433
+        val sideCol = if (green) Color.rgb(29, 138, 82) else Color.rgb(31, 74, 143) // #1d8a52 / #1f4a8f
+        val boxHi = if (green) Color.WHITE else Color.rgb(255, 210, 63)             // #ffffff / #ffd23f
+        val boxLo = if (green) Color.rgb(223, 238, 228) else Color.rgb(245, 180, 0) // #dfeee4 / #f5b400
+        val boxEdge = if (green) Color.rgb(169, 217, 74) else Color.rgb(111, 100, 40) // #a9d94a / #6f6428
+        val accent = if (green) Color.rgb(198, 242, 78) else Color.rgb(255, 198, 26)  // #c6f24e / #ffc61a
+        val outlineCol = if (green) Color.rgb(85, 90, 110) else Color.rgb(52, 73, 122) // #555a6e / #34497a
+        val muted = Color.rgb(183, 197, 227) // #b7c5e3 dono file me
+        fun poly(pts: List<Pair<Float, Float>>): Path {
+            val pp = Path()
+            pts.forEachIndexed { i, (px, py) ->
+                if (i == 0) pp.moveTo(fx(px), fy(py)) else pp.lineTo(fx(px), fy(py))
             }
-            fitText(c,link,fx(2060f),fy(182f),fw(360f),navy,fs(49f),Paint.Align.CENTER)
+            pp.close(); return pp
         }
-        // brand italic gold, code transform scale approx via fit width
-        val bp=paint(gold,fs(44f)); bp.typeface=Typeface.create("sans-serif-condensed",Typeface.BOLD_ITALIC)
-        c.drawText("CricCast",fx(2336f),fy(180f),bp)
+        // outline path file jaisa: M45 5 H1772 Q1800 5 1794 28
+        // L1780 76 Q1774 95 1754 95 H30 Q4 95 8 74 L19 28 Q25 5 45 5 Z
+        val outline = Path().apply {
+            moveTo(fx(45f), fy(5f)); lineTo(fx(1772f), fy(5f))
+            quadTo(fx(1800f), fy(5f), fx(1794f), fy(28f))
+            lineTo(fx(1780f), fy(76f))
+            quadTo(fx(1774f), fy(95f), fx(1754f), fy(95f))
+            lineTo(fx(30f), fy(95f))
+            quadTo(fx(4f), fy(95f), fx(8f), fy(74f))
+            lineTo(fx(19f), fy(28f))
+            quadTo(fx(25f), fy(5f), fx(45f), fy(5f)); close()
+        }
+        c.save(); c.clipPath(outline)
+        c.drawRect(fx(0f), fy(0f), fx(1800f), fy(100f),
+            paint(bodyHi, 1f).apply { shader = LinearGradient(0f, fy(0f), 0f, fy(100f), bodyHi, bodyLo, Shader.TileMode.CLAMP) })
+        // leftBlue side gradient + halke gole, file jaise
+        val sideP = paint(sideCol, 1f).apply {
+            shader = LinearGradient(fx(0f), 0f, fx(420f), 0f,
+                sideCol, Color.argb(0, Color.red(sideCol), Color.green(sideCol), Color.blue(sideCol)),
+                Shader.TileMode.CLAMP)
+        }
+        c.drawRect(fx(0f), fy(0f), fx(420f), fy(100f), sideP)
+        val ring = paint(Color.argb(20, 255, 255, 255), 1f).apply {
+            style = Paint.Style.STROKE; strokeWidth = fs(1.5f) }
+        for (r in 25..145 step 15) c.drawCircle(fx(30f), fy(110f), fw(r.toFloat()), ring)
+        // yellowBox file jaisa: olive kinara + gradient box + stripes
+        fun yellowBox(bx: Float, extra: Float, stripes: Boolean) {
+            fun p(pts: List<Pair<Float, Float>>) = poly(pts.map { (px, py) -> (bx + px) to py })
+            c.drawPath(p(listOf(29f to 5f, 37f to 5f, 26f to 13f, 7f to 82f,
+                -9f to 95f, -18f to 95f, 0f to 82f, 19f to 13f)), paint(boxEdge, 1f))
+            c.drawPath(p(listOf(38f to 5f, (159f + extra) to 5f, (148f + extra) to 18f,
+                (130f + extra) to 85f, (118f + extra) to 95f, 0f to 95f,
+                9f to 82f, 28f to 14f)),
+                paint(boxHi, 1f).apply { shader = LinearGradient(0f, fy(0f), 0f, fy(100f), boxHi, boxLo, Shader.TileMode.CLAMP) })
+            if (stripes) for (o in listOf(12f, 25f)) {
+                val sp = paint(Color.argb(102, 255, 255, 255), 1f).apply {
+                    style = Paint.Style.STROKE; strokeWidth = fs(3f) }
+                val lp = Path().apply {
+                    moveTo(fx(bx + 40f + o), fy(5f)); lineTo(fx(bx + 28f + o), fy(15f))
+                    lineTo(fx(bx + 9f + o), fy(83f)); lineTo(fx(bx + o - 2f), fy(95f)) }
+                c.drawPath(lp, sp)
+            }
+        }
+        yellowBox(374f, 30f, false)
+        yellowBox(1382f, 92f, true)
+        c.restore()
+        c.drawPath(outline, paint(outlineCol, 1f).apply {
+            style = Paint.Style.STROKE; strokeWidth = fs(1.5f) })
+        // bat mark + divider, file jaise
+        val div = paint(outlineCol, 1f).apply { strokeWidth = fs(2f) }
+        c.drawLine(fx(838f), fy(20f), fx(838f), fy(80f), div)
+        c.drawLine(fx(1032f), fy(20f), fx(1032f), fy(80f), div)
+        fun ballMark(cx: Float, cy: Float, r: Float, fill: Int, seamCol: Int) {
+            c.drawCircle(fx(cx), fy(cy), fw(r), paint(fill, 1f))
+            val seam = paint(seamCol, 1f).apply {
+                style = Paint.Style.STROKE; strokeWidth = fs(r * 0.22f) }
+            c.drawPath(Path().apply {
+                moveTo(fx(cx - r * .7f), fy(cy + r * .45f))
+                quadTo(fx(cx + r * .3f), fy(cy + r * .2f), fx(cx + r * .6f), fy(cy - r * .75f))
+            }, seam)
+        }
+        // logo: ball + CricCast italic, file jagah par (score ho ya na ho)
+        ballMark(1664f, 50f, 18f, if (green) Color.rgb(223, 238, 228) else Color.rgb(245, 180, 0),
+            if (green) dark else Color.rgb(15, 27, 64))
+        val logoP = paint(accent, fs(28f))
+        logoP.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC)
+        logoP.textAlign = Paint.Align.LEFT
+        val logoW = logoP.measureText("CricCast")
+        if (logoW > fw(90f)) logoP.textScaleX = fw(90f) / logoW
+        c.drawText("CricCast", fx(1686f), fy(51f) + fs(10f), logoP)
+
+        if (!s.scoreStarted) {
+            // score na aaya ho to box khali saaf, fake score nahi;
+            // sirf short box me CC aur team jagah CRICCAST
+            c.drawRoundRect(RectF(fx(38f), fy(30f), fx(108f), fy(72f)), fs(8f), fs(8f), paint(accent, 1f))
+            fitText(c, "CC", fx(73f), fy(52f) + fs(10f), fw(64f), dark, fs(29f), Paint.Align.CENTER)
+            fitText(c, "CRICCAST", fx(122f), fy(52f) + fs(11f), fw(225f), Color.WHITE, fs(31f))
+            return
+        }
+        // short name box + team naam, file jagah
+        c.drawRoundRect(RectF(fx(38f), fy(30f), fx(108f), fy(72f)), fs(8f), fs(8f), paint(accent, 1f))
+        fitText(c, teamShort(s.teamName), fx(73f), fy(52f) + fs(10f), fw(64f), dark, fs(29f), Paint.Align.CENTER)
+        fitText(c, s.teamName.trim().uppercase(Locale.ROOT).ifBlank { "-" },
+            fx(122f), fy(52f) + fs(11f), fw(225f), Color.WHITE, fs(31f))
+        // score + overs peele/safed box me
+        fitText(c, "${s.runs}/${s.wickets}", fx(468f), fy(37f) + fs(15f), fw(150f), dark, fs(42f), Paint.Align.CENTER)
+        fitText(c, "${s.oversText} OV", fx(462f), fy(74f) + fs(8f), fw(140f), dark, fs(23f), Paint.Align.CENTER)
+        // batters beech me, bat mark ke saath, file jaisa centre
+        val batLine = "${batterDisplayName(s.striker.name)} ${batterFig(s.striker, true)}"
+        val batLine2 = "${batterDisplayName(s.nonStriker.name)} ${batterFig(s.nonStriker)}"
+        val bp1 = paint(Color.WHITE, fs(28f))
+        val bp2 = paint(muted, fs(24f))
+        var sz1 = fs(28f); while (bp1.measureText(batLine) > fw(200f) && sz1 > fs(14f)) { sz1 -= 1f; bp1.textSize = sz1 }
+        var sz2 = fs(24f); while (bp2.measureText(batLine2) > fw(200f) && sz2 > fs(12f)) { sz2 -= 1f; bp2.textSize = sz2 }
+        val groupW = fw(42f) + maxOf(bp1.measureText(batLine), bp2.measureText(batLine2))
+        val gx = fx(705f) - groupW / 2
+        c.drawPath(Path().apply {
+            moveTo(gx + fw(2f), fy(54f)); lineTo(gx + fw(20f), fy(34f))
+            lineTo(gx + fw(27f), fy(30f)); lineTo(gx + fw(31f), fy(34f))
+            lineTo(gx + fw(27f), fy(41f)); lineTo(gx + fw(9f), fy(60f)); close()
+        }, paint(accent, 1f))
+        c.drawText(batLine, gx + fw(42f), fy(37f) + fs(10f), bp1)
+        c.drawText(batLine2, gx + fw(42f), fy(70f) + fs(8f), bp2)
+        // bowler ball mark ke saath
+        val bowlerName = batterDisplayName(s.bowler.name)
+        val bnp = paint(Color.WHITE, fs(28f)); bnp.textAlign = Paint.Align.CENTER
+        var bsz = fs(28f); while (bnp.measureText(bowlerName) > fw(132f) && bsz > fs(14f)) { bsz -= 1f; bnp.textSize = bsz }
+        ballMark(948f - (bnp.measureText(bowlerName) / fw(1f)) / 2 - 20f, 37f, 12f, accent, dark)
+        c.drawText(bowlerName, fx(948f), fy(37f) + fs(10f), bnp)
+        fitText(c, s.bowler.figuresDashText, fx(948f), fy(70f) + fs(8f), fw(150f), muted, fs(24f), Paint.Align.CENTER)
+        // THIS OVER gole, file jaisa (6 bade, zyada ho to chhote)
+        fitText(c, "THIS OVER", fx(1200f), fy(26f) + fs(7f), fw(200f), accent, fs(19f), Paint.Align.CENTER)
+        val balls = s.thisOver.takeLast(10)
+        val small = balls.size > 6
+        val r = if (small) 14f else 19f
+        val gap = if (small) 32f else 46f
+        balls.forEachIndexed { i, v ->
+            val cx = 1200f - (balls.size - 1) * gap / 2 + i * gap
+            val fill = when (v) {
+                "W" -> Color.rgb(224, 49, 63)
+                "4", "6" -> Color.rgb(31, 200, 232)
+                else -> 0
+            }
+            val extra = v == "WD" || v == "NB"
+            val cp = paint(if (fill != 0) fill else Color.TRANSPARENT, 1f).apply {
+                style = if (fill != 0) Paint.Style.FILL else Paint.Style.STROKE
+                strokeWidth = fs(2f)
+                if (fill == 0) color = if (extra) accent else Color.rgb(143, 163, 204)
+            }
+            c.drawCircle(fx(cx), fy(63f), fw(r), cp)
+            fitText(c, v, fx(cx), fy(63f) + fs(r * 0.42f), fw(r * 1.9f),
+                if (v == "4" || v == "6") dark else Color.WHITE,
+                fs(if (v.length > 1) r * .85f else r * 1.2f), Paint.Align.CENTER)
+        }
+        // CRR / NEED box, result par MATCH TIED/RESULT
+        val right = when {
+            s.matchResult.isNotBlank() || (s.isChase && s.ballsLeft == 0) ->
+                if (s.matchResult.contains("TIED")) "MATCH TIED" else "RESULT"
+            s.isChase -> "NEED ${s.runsNeeded} OFF ${s.ballsLeft}"
+            else -> "CRR " + if (s.legalBalls > 0) String.format(Locale.US, "%.2f", s.crr) else "0.00"
+        }
+        fitText(c, right, fx(1512f), fy(51f) + fs(12f), fw(224f), dark,
+            fs(if (s.isChase || s.matchResult.isNotBlank()) 25f else 36f), Paint.Align.CENTER)
     }
 
 

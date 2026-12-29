@@ -4888,13 +4888,13 @@ class MainActivity : Activity(), ConnectChecker {
     /**
      * v6.97 (Askar file strip_design_page_3_8bl8.html): Strip
      * Design page file jaisa exact — bg #070d1c, upar gol back
-     * button + "Strip Design" + "4 designs", neeche 2x2 card
+     * button + "Strip Design" + "5 designs", neeche card
      * grid (card #111c33, radius 16, chuni hui par peeli
      * #ffc61a kinari, baaki #223252), card me asal strip ka
      * preview, naam aur gol button (chuni: "✓ Selected" peeli
      * kinari wala, baaki peela "Use strip"). Naam file wale
-     * hi: CricCast Default, Final Score, Purple, Black-Red —
-     * andar ke design number wahi purane (15, 9, 16, 17),
+     * hi: CricCast Default, Final Score, Purple, Black-Red,
+     * Green (v7.2 panchvi) — design number (15, 9, 16, 17, 18),
      * chunav save hota hai aur wahi strip live me lagti hai.
      * File ke sample naam/score (UMRANI 11, 68/6) live me nahi
      * jate; preview me asal strip render hota hai.
@@ -4906,12 +4906,13 @@ class MainActivity : Activity(), ConnectChecker {
         val accent = Color.rgb(255, 198, 26)     // #ffc61a
         val subText = Color.rgb(174, 187, 214)   // #aebbd6
         val pageNames = listOf(
-            "CricCast Default", "Final Score", "Purple", "Black-Red")
+            "CricCast Default", "Final Score", "Purple", "Black-Red", "Green")
         val previewBorders = listOf(
             Color.rgb(59, 81, 144),    // #3b5190
             Color.rgb(43, 124, 255),   // #2b7cff
             Color.rgb(180, 92, 255),   // #b45cff
-            Color.rgb(255, 69, 80))    // #ff4550
+            Color.rgb(255, 69, 80),    // #ff4550
+            Color.rgb(198, 242, 78))   // #c6f24e green strip
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -4946,7 +4947,7 @@ class MainActivity : Activity(), ConnectChecker {
             ).apply { marginStart = dp(12) }
         })
         header.addView(TextView(this).apply {
-            text = "4 designs"; textSize = 14f
+            text = "5 designs"; textSize = 14f
             setTextColor(subText); typeface = fontMedium
             includeFontPadding = false
         })

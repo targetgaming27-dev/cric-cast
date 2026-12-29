@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CricCast Default Strip</title>
+<link href="https://fonts.googleapis.com/css2?family=Roboto+Condensed:wght@700&display=swap" rel="stylesheet">
+<style>
+html,body{margin:0;background:transparent}
+svg{display:block;width:100%;height:auto;font-family:"Roboto Condensed",Roboto,Arial,sans-serif;font-weight:700}
+</style>
+</head>
+<body>
+<svg id="strip" viewBox="0 0 1800 100"></svg>
+<script>
+const data = {
+  shortName: "KL",
+  teamName: "KAJIYANA LIONS",
+  runs: 24, wickets: 1, overs: "2.0",
+  striker: {name:"AMIT", runs:4, balls:4},
+  nonStriker: {name:"RAVI", runs:15, balls:7},
+  bowler: {name:"S. SINGH", figures:"0-0 (0.0)"},
+  thisOver: ["1","4","0","6","W","1"],
+  innings: 1,          // 1 = CRR, 2 = NEED
+  crr: "12.00",
+  needRuns: 116, ballsLeft: 30
+};
+
+const NS = "http://www.w3.org/2000/svg";
+const svg = document.getElementById("strip");
+const Y = "url(#yellow)", DARK = "#0a1730";
+
+function el(tag, attrs, parent = svg, text) {
+  const e = document.createElementNS(NS, tag);
+  for (const k in attrs) e.setAttribute(k, attrs[k]);
+  if (text !== undefined) e.textContent = text;
+  parent.appendChild(e);
+  return e;
+}
+function txt(x, y, value, size, fill = "#fff", anchor = "middle", parent = svg) {
+  return el("text", {x, y, fill, "font-size": size, "text-anchor": anchor,
+                     "dominant-baseline": "central"}, parent, value);
+}
+// too long text ends with ".."
+function fit(node, max) {
+  let s = node.textContent;
+  if (node.getComputedTextLength() <= max) return;
+  while (s.length && node.getComputedTextLength() > max) {
+    s = s.slice(0, -1);
+    node.textContent = s.trimEnd() + "..";
+  }
+}
+function ball(x, y, r) {
+  el("circle", {cx:x, cy:y, r, fill:"#ffc61a"});
+  el("path", {d:`M${x-r*.7} ${y+r*.45} Q${x+r*.3} ${y+r*.2} ${x+r*.6} ${y-r*.75}`,
+              fill:"none", stroke:DARK, "stroke-width":r*.22});
+}
+// traced from the app's original strip: slanted box with cut corners + olive edge
+function yellowBox(x, extra, stripes) {
+  const p = a => a.map(([px, py]) => `${x + px},${py}`).join(" ");
+  el("polygon", {fill:"#6f6428", points:p([[29,5],[37,5],[26,13],[7,82],[-9,95],[-18,95],[0,82],[19,13]])});
+  el("polygon", {fill:Y, points:p([[38,5],[159+extra,5],[148+extra,18],[130+extra,85],[118+extra,95],[0,95],[9,82],[28,14]])});
+  if (stripes) [12, 25].forEach(o =>
+    el("polyline", {points:p([[40+o,5],[28+o,15],[9+o,83],[o-2,95]]), fill:"none",
+                    stroke:"#fff", "stroke-opacity":.4, "stroke-width":3}));
+}
+
+function render(d) {
+  svg.textContent = "";
+  const defs = el("defs", {});
+  const grad = (id, a, b) => {
+    const g = el("linearGradient", {id, x1:0, y1:0, x2:0, y2:1}, defs);
+    el("stop", {offset:0, "stop-color":a}, g);
+    el("stop", {offset:1, "stop-color":b}, g);
+  };
+  grad("navy", "#182a55", "#0a1433");
+  grad("yellow", "#ffd23f", "#f5b400");
+
+  const outline = "M45 5 H1772 Q1800 5 1794 28 L1780 76 Q1774 95 1754 95 H30 Q4 95 8 74 L19 28 Q25 5 45 5 Z";
+  const side = el("linearGradient", {id:"leftBlue"}, defs);
+  el("stop", {offset:0, "stop-color":"#1f4a8f"}, side);
+  el("stop", {offset:1, "stop-color":"#1f4a8f", "stop-opacity":0}, side);
+  el("path", {d:outline}, el("clipPath", {id:"shape"}, defs));
+  el("path", {d:outline, fill:"url(#navy)"});
+  const bg = el("g", {"clip-path":"url(#shape)"});
+  el("rect", {x:0, y:0, width:420, height:100, fill:"url(#leftBlue)"}, bg);
+  for (let r = 25; r <= 145; r += 15)
+    el("circle", {cx:30, cy:110, r, fill:"none", stroke:"#fff", "stroke-opacity":.08, "stroke-width":1.5}, bg);
+  el("path", {d:outline, fill:"none", stroke:"#34497a", "stroke-width":1.5});
+
+  // short name + team name
+  el("rect", {x:38, y:30, width:70, height:42, rx:8, fill:"#ffc61a"});
+  txt(73, 52, d.shortName, 29, DARK);
+  fit(txt(122, 52, d.teamName, 31, "#fff", "start"), 225);
+
+  // score with overs below
+  yellowBox(374, 30);
+  txt(468, 37, `${d.runs}/${d.wickets}`, 42, DARK);
+  txt(462, 74, `${d.overs} OV`, 23, DARK);
+
+  // batters, centred
+  const g = el("g", {});
+  el("path", {d:"M2 54 L20 34 L27 30 L31 34 L27 41 L9 60 Z", fill:"#ffc61a"}, g);
+  const s = d.striker, n = d.nonStriker;
+  fit(txt(42, 37, `${s.name} ${s.runs}* (${s.balls})`, 28, "#fff", "start", g), 200);
+  fit(txt(42, 70, `${n.name} ${n.runs} (${n.balls})`, 24, "#b7c5e3", "start", g), 200);
+  const box = g.getBBox();
+  g.setAttribute("transform", `translate(${705 - box.x - box.width/2},0)`);
+  el("line", {x1:838, y1:20, x2:838, y2:80, stroke:"#34497a", "stroke-width":2});
+
+  // bowler
+  const bn = txt(948, 37, d.bowler.name, 28);
+  fit(bn, 132);
+  ball(948 - bn.getComputedTextLength()/2 - 20, 37, 12);
+  txt(948, 70, d.bowler.figures, 24, "#b7c5e3");
+  el("line", {x1:1032, y1:20, x2:1032, y2:80, stroke:"#34497a", "stroke-width":2});
+
+  // this over: up to 6 big, 7-10 small, more than 10 shows last 10
+  const balls = d.thisOver.slice(-10);
+  const small = balls.length > 6;
+  const r = small ? 14 : 19, gap = small ? 32 : 46;
+  txt(1200, 26, "THIS OVER", 19, "#ffc61a");
+  balls.forEach((v, i) => {
+    const x = 1200 - (balls.length - 1)*gap/2 + i*gap;
+    const fill = v === "W" ? "#e0313f" : (v === "4" || v === "6") ? "#1fc8e8" : "none";
+    const extra = /WD|NB/.test(v);
+    el("circle", {cx:x, cy:63, r, fill, "stroke-width":2,
+                  stroke: fill !== "none" ? fill : extra ? "#ffc61a" : "#8fa3cc"});
+    txt(x, 63, v, v.length > 1 ? r*.85 : r*1.2, fill === "#1fc8e8" ? DARK : "#fff");
+  });
+
+  // CRR / NEED
+  yellowBox(1382, 92, true);
+  const right = d.innings === 2 ? `NEED ${d.needRuns} OFF ${d.ballsLeft}` : `CRR ${d.crr}`;
+  fit(txt(1512, 51, right, d.innings === 2 ? 25 : 36, DARK), 224);
+
+  // logo (moved a little right)
+  el("circle", {cx:1664, cy:50, r:18, fill:"#f5b400"});
+  ["M1650 60 Q1672 57 1677 37", "M1657 66 Q1680 61 1682 46"].forEach(p =>
+    el("path", {d:p, fill:"none", stroke:"#0f1b40", "stroke-width":3}));
+  const logo = txt(1686, 51, "CricCast", 28, "#ffc61a", "start");
+  logo.setAttribute("font-style", "italic");
+  if (logo.getComputedTextLength() > 90) { logo.setAttribute("textLength", 90); logo.setAttribute("lengthAdjust", "spacingAndGlyphs"); }
+}
+
+// call this from your app whenever the score changes
+function updateStrip(changes) { Object.assign(data, changes); render(data); }
+render(data);
+document.fonts.ready.then(() => render(data));
+</script>
+</body>
+</html>
