@@ -30,9 +30,6 @@ object UserTracking {
         return id
     }
 
-    fun isLoggedIn(ctx: Context): Boolean =
-        (prefs(ctx).getString("user_name", "") ?: "").isNotBlank() ||
-            prefs(ctx).getBoolean("user_guest", false)
 
     fun userName(ctx: Context): String =
         prefs(ctx).getString("user_name", "") ?: ""
@@ -42,19 +39,7 @@ object UserTracking {
 
     fun isGuest(ctx: Context): Boolean = prefs(ctx).getBoolean("user_guest", false)
 
-    fun saveLogin(ctx: Context, name: String, mobile: String, guest: Boolean) {
-        prefs(ctx).edit()
-            .putString("user_name", name)
-            .putString("user_mobile", mobile)
-            .putBoolean("user_guest", guest)
-            .apply()
-    }
 
-    fun logout(ctx: Context) {
-        prefs(ctx).edit()
-            .remove("user_name").remove("user_mobile").remove("user_guest")
-            .apply()
-    }
 
     private fun baseBody(ctx: Context, versionName: String): JSONObject =
         JSONObject()

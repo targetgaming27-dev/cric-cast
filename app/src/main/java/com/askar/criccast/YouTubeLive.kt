@@ -249,8 +249,6 @@ object YouTubeLive {
     }
 
     /** Connected channel title. Blocking. */
-    fun channelTitle(accessToken: String): String =
-        channelInfo(accessToken).title
 
     data class Broadcast(
         val broadcastId: String,
@@ -370,43 +368,9 @@ object YouTubeLive {
     }
 
     /** Live chat id of a broadcast (snippet.liveChatId). Blocking. */
-    fun liveChatId(accessToken: String, broadcastId: String): String {
-        val j = api("GET", "liveBroadcasts?part=snippet&id=$broadcastId", accessToken)
-        return j.optJSONArray("items")?.optJSONObject(0)
-            ?.optJSONObject("snippet")?.optString("liveChatId") ?: ""
-    }
 
-    data class ChatMsg(val id: String, val author: String, val text: String)
-    data class ChatPage(val msgs: List<ChatMsg>, val nextPageToken: String,
-                        val pollingMillis: Long)
 
     /** Asal live chat comments. Blocking. */
-    fun chatMessages(accessToken: String, chatId: String,
-                     pageToken: String): ChatPage {
-        var path = "liveChat/messages?liveChatId=" +
-            URLEncoder.encode(chatId, "UTF-8") +
-            "&part=snippet,authorDetails&maxResults=200"
-        if (pageToken.isNotBlank())
-            path += "&pageToken=" + URLEncoder.encode(pageToken, "UTF-8")
-        val j = api("GET", path, accessToken)
-        val out = mutableListOf<ChatMsg>()
-        val items = j.optJSONArray("items")
-        if (items != null) for (i in 0 until items.length()) {
-            val it = items.optJSONObject(i) ?: continue
-            val sn = it.optJSONObject("snippet") ?: continue
-            if (sn.optString("type") != "textMessageEvent") continue
-            val text = sn.optJSONObject("textMessageDetails")
-                ?.optString("messageText")?.takeIf { t -> t.isNotBlank() }
-                ?: sn.optString("displayMessage")
-            if (text.isBlank()) continue
-            val author = it.optJSONObject("authorDetails")
-                ?.optString("displayName")?.takeIf { a -> a.isNotBlank() }
-                ?: "Viewer"
-            out.add(ChatMsg(it.optString("id"), author, text))
-        }
-        return ChatPage(out, j.optString("nextPageToken"),
-            j.optLong("pollingIntervalMillis", 5000L))
-    }
 
     data class ChannelLive(
         val broadcastId: String,
@@ -420,33 +384,46 @@ object YouTubeLive {
      *  Koi fake live nahi — jo YouTube API de, wahi dikhta hai.
      *  Blocking. */
     fun listChannelLives(accessToken: String): List<ChannelLive> {
-        val out = linkedMapOf<String, ChannelLive>()
-        for (status in listOf("active", "upcoming")) {
-            val j = api(
-                "GET",
-                "liveBroadcasts?part=snippet,status&mine=true" +
-                    "&broadcastStatus=$status&maxResults=10",
-                accessToken
-            )
-            val items = j.optJSONArray("items") ?: continue
+        // v8.6 fix: YouTube API me mine aur broadcastStatus ek
+        // sath nahi chalte (incompatible parameters error aata
+        // tha). Sirf mine=true se apni lives lo, phir live/ready
+        // wali yahin chhanto.
+        val j = api(
+            "GET",
+            "liveBroadcasts?part=snippet,status&mine=true&maxResults=50",
+            accessToken
+        )
+        val keep = setOf("live", "liveStarting", "testing",
+            "testStarting", "ready", "created")
+        val out = mutableListOf<ChannelLive>()
+        val items = j.optJSONArray("items")
+        if (items != null) {
             for (i in 0 until items.length()) {
                 val item = items.optJSONObject(i) ?: continue
                 val id = item.optString("id")
-                if (id.isBlank() || out.containsKey(id)) continue
                 val snippet = item.optJSONObject("snippet")
                 val st = item.optJSONObject("status")
-                out[id] = ChannelLive(
+                val life = st?.optString("lifeCycleStatus") ?: ""
+                if (id.isBlank() || life !in keep) continue
+                out.add(ChannelLive(
                     broadcastId = id,
                     title = snippet?.optString("title")
                         ?.takeIf { it.isNotBlank() } ?: "Live Cricket Match",
-                    lifeCycleStatus = st?.optString("lifeCycleStatus") ?: "",
+                    lifeCycleStatus = life,
                     actualStartTime = snippet?.optString("actualStartTime") ?: "",
                     scheduledStartTime =
                         snippet?.optString("scheduledStartTime") ?: ""
-                )
+                ))
             }
         }
-        return out.values.toList()
+        // Chalti live sabse upar, taiyaar wali uske baad.
+        return out.sortedBy {
+            when (it.lifeCycleStatus) {
+                "live", "liveStarting" -> 0
+                "testing", "testStarting" -> 1
+                else -> 2
+            }
+        }
     }
 
     /** v6.23: pehle se bani hui channel live se camera connect karo —

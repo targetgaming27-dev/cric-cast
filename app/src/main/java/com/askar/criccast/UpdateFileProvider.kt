@@ -34,16 +34,21 @@ class UpdateFileProvider : ContentProvider() {
         val ctx = context ?: throw FileNotFoundException("No context")
         val name = uri.lastPathSegment ?: throw FileNotFoundException("No file name")
         // Update APK (updates/) ya highlight clip (Movies/CRICCAST/).
-        val dirs = listOf(
+        // v7.4: Highlights clip app ke kisi bhi CRICCAST folder
+        // (sub-folder samet) me ho sakta hai — sab me dhoondo,
+        // par sirf app ke apne folder ke andar hi serve karo.
+        val roots = listOfNotNull(
             UpdateChecker.updateDir(ctx),
-            File(ctx.getExternalFilesDir(
-                android.os.Environment.DIRECTORY_MOVIES), "CRICCAST")
+            ctx.getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES),
+            ctx.getExternalFilesDir(android.os.Environment.DIRECTORY_DCIM),
+            ctx.getExternalFilesDir(android.os.Environment.DIRECTORY_DOWNLOADS),
+            ctx.getExternalFilesDir(null), ctx.filesDir, ctx.cacheDir
         )
-        val file = dirs.map { File(it, name) }.firstOrNull { f ->
-            f.isFile && dirs.any {
-                f.canonicalFile.parentFile == it.canonicalFile
-            }
-        } ?: throw FileNotFoundException("File nahi mili")
+        val file = roots.asSequence()
+            .filter { it.isDirectory }
+            .flatMap { it.walkTopDown().maxDepth(4) }
+            .firstOrNull { it.isFile && it.name == name }
+            ?: throw FileNotFoundException("File nahi mili")
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     }
 

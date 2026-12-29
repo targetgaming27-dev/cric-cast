@@ -39,17 +39,7 @@ object CricHeroes {
         val commentaryUrl: String get() = withSuffix("/commentary")
         /** v3.8: every public tab on both hosts (.in redirects to .com,
          *  but try both — one may pass Cloudflare when the other doesn't). */
-        fun candidateUrls(): List<String> {
-            val tabs = listOf(liveUrl, summaryUrl, scorecardTabUrl, commentaryUrl)
-            val alt = tabs.map {
-                when {
-                    it.contains("cricheroes.in") -> it.replace("cricheroes.in", "cricheroes.com")
-                    it.contains("cricheroes.com") -> it.replace("cricheroes.com", "cricheroes.in")
-                    else -> it
-                }
-            }
-            return (tabs + alt).distinct()
-        }
+
     }
 
     data class LiveScore(
@@ -216,8 +206,6 @@ object CricHeroes {
         return ResolvedMatch(scorecard.substringBefore('?'), id, teamA, teamB)
     }
 
-    /** Direct HTML fetch (fallback). Blocking. */
-    fun fetchHtml(url: String): String = fetch(url).second
 
     data class FetchResult(val finalUrl: String, val code: Int, val body: String)
 

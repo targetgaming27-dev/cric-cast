@@ -10,9 +10,6 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Bluetooth microphone routing (v1.6 settings panel) -->
-    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
-    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <!-- In-app update: lets the app ask Android to install a downloaded update APK.
          The user still confirms every install; nothing installs silently. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />

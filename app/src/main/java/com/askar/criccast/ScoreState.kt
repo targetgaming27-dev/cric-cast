@@ -148,15 +148,7 @@ data class ScoreState(
         }
     }
 
-    fun resetInnings() {
-        scoreStarted = false
-        runs = 0; wickets = 0; legalBalls = 0; extras = 0
-        batter1.runs = 0; batter1.balls = 0
-        batter2.runs = 0; batter2.balls = 0
-        strikerIsBatter1 = true
-        bowler.runs = 0; bowler.wickets = 0; bowler.balls = 0
-        thisOver.clear()
-    }
+
 }
 
 /** One batter row on the full scorecard overlay. Blank = "-". */
@@ -184,3 +176,8 @@ data class ScorecardData(
     // v6.53 (Askar): niche aane wale batsman ki detail
     var yetToBat: List<String> = emptyList()
 )
+
+/** v7.4 Highlights clip: app folder wali file ya gallery (MediaStore) wala video. */
+data class ClipItem(val name: String, val modifiedMs: Long, val sizeBytes: Long,
+                    val file: java.io.File? = null,
+                    val uri: android.net.Uri? = null)

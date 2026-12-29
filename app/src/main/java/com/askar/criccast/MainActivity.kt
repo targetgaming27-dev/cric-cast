@@ -119,7 +119,6 @@ class MainActivity : Activity(), ConnectChecker {
     private var streamHeight = 720
     private var fps = 30
     private var bitrateKbps = 4000
-    private var premium = false
     private var showBowlerCard = false
     private val career = CareerStats()
     // Player cards (v2.2): manual toggles + auto-show on new batter/bowler/wicket.
@@ -151,6 +150,19 @@ class MainActivity : Activity(), ConnectChecker {
     // Home scoreboard card (below CricHeroes card)
     private var chScoreTitle: TextView? = null
     private var chScoreLine: TextView? = null
+    // v7.5 home file: live score card ke hisse
+    private var homeLiveBadge: TextView? = null
+    private var homeScoreTeam: TextView? = null
+    private var homeScoreBig: TextView? = null
+    private var homeScoreOvers: TextView? = null
+    private var homeBatter1: TextView? = null
+    private var homeBatter1Fig: TextView? = null
+    private var homeBatter2: TextView? = null
+    private var homeBatter2Fig: TextView? = null
+    private var homeBowler: TextView? = null
+    private var homeBowlerFig: TextView? = null
+    private var homeScoreBlock: View? = null
+    private var homeMatchBtn: Button? = null
     private var chRetryBtn: Button? = null
     private var liveMode = false
     private var highlightsOpen = false // v5.4 Gallery/Highlights page
@@ -162,11 +174,9 @@ class MainActivity : Activity(), ConnectChecker {
     // Input values kept across home/live rebuilds (stream key never persisted)
     private var savedStreamKey = ""
     private var savedRtmpBase = "rtmp://a.rtmp.youtube.com/live2"
-    private var savedTicker = ""
     private lateinit var goLiveButton: Button
     private lateinit var streamKeyInput: EditText
     private lateinit var rtmpUrlInput: EditText
-    private lateinit var tickerInput: EditText
     private var updatingFields = false
     // v3.5 live setup / thumbnail; v5.6: 3 naye thumbnail design
     private var thumbnailMode = "auto" // auto | custom | none
@@ -174,6 +184,7 @@ class MainActivity : Activity(), ConnectChecker {
     private var selectedThumbnail: Bitmap? = null
     // v5.6 live setup: title / tournament / description / privacy / monetization
     private var liveTitle = ""
+    private var titleMatchLink = "" // v7.4: title kis match ka hai
     private var tournamentName = ""
     private var liveDescription = ""
     private var livePrivacy = "public" // public | unlisted
@@ -409,7 +420,6 @@ class MainActivity : Activity(), ConnectChecker {
     private var setStabilization = false
     private var setFocusMF = false
     private var setFocusDistance = 2f
-    private var setBluetoothMic = false
     private var setChroma = false
     private var setChromaSensitivity = 0.4f
     private var setChromaBg = 0 // 0 Royal purple, 1 navy, 2 black
@@ -421,7 +431,6 @@ class MainActivity : Activity(), ConnectChecker {
     // ke baad purana frame dikhta rehta tha (Askar screenshot:
     // button Off, toast ON, peeche video chal raha tha).
     private var cameraBlackView: View? = null
-    private var liveStripView: ImageView? = null // v6.93 screen strip pakki
     private var fullscreenControls = false
     private val liveControlViews = mutableListOf<View>()
     // v6.19 (Askar): left slide par Replay/Ball ke siva sab button
@@ -431,6 +440,23 @@ class MainActivity : Activity(), ConnectChecker {
     private var swipeDownX = 0f
     private var swipeDownY = 0f
     private var swipeDownAt = 0L
+    // v8.8 (Askar): live/preview me video par double tap =
+    // saare button hide, sirf video + strip; chhupe hon to
+    // ek touch (ya slide) par wapas.
+    private var lastTapUpAt = 0L
+    private var lastTapUpX = 0f
+    private var lastTapUpY = 0f
+    private fun tapOnControls(ev: MotionEvent): Boolean {
+        val views = listOfNotNull(topBarRef) + liveControlViews
+        val loc = IntArray(2)
+        for (v in views) {
+            if (v.visibility != View.VISIBLE) continue
+            v.getLocationOnScreen(loc)
+            if (ev.rawX >= loc[0] && ev.rawX < loc[0] + v.width &&
+                ev.rawY >= loc[1] && ev.rawY < loc[1] + v.height) return true
+        }
+        return false
+    }
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
         if (liveMode) {
             when (ev.actionMasked) {
@@ -447,102 +473,70 @@ class MainActivity : Activity(), ConnectChecker {
                         // v6.41 (Askar): left ya right, dono side
                         // slide par sirf video — saare button gayab,
                         // dobara slide par wapas.
+                        lastTapUpAt = 0L
                         setSwipeHidden(!swipeHidden)
+                    } else if (System.currentTimeMillis() - swipeDownAt < 350 &&
+                        kotlin.math.abs(dx) < dp(24) &&
+                        kotlin.math.abs(dy) < dp(24)) {
+                        // v8.8: chhota tap. Button chhupe hon to
+                        // ek touch par wapas; dikh rahe hon to
+                        // video par double tap par hide (button
+                        // par tap gina nahi jayega, warna GO
+                        // LIVE/REPLAY dab jata).
+                        val now = System.currentTimeMillis()
+                        if (swipeHidden) {
+                            lastTapUpAt = 0L
+                            setSwipeHidden(false)
+                        } else if (!tapOnControls(ev)) {
+                            if (now - lastTapUpAt < 400 &&
+                                kotlin.math.abs(ev.x - lastTapUpX) < dp(60) &&
+                                kotlin.math.abs(ev.y - lastTapUpY) < dp(60)) {
+                                lastTapUpAt = 0L
+                                setSwipeHidden(true)
+                            } else {
+                                lastTapUpAt = now
+                                lastTapUpX = ev.x; lastTapUpY = ev.y
+                            }
+                        } else lastTapUpAt = 0L
                     }
                 }
             }
         }
         return super.dispatchTouchEvent(ev)
     }
-    // v6.20 (Askar): YouTube live comment right side se upar jayein,
-    // sirf 3 dikhein, naye aane par purane upar sarkar gayab.
-    // Quick menu me Comments On/Off (hide option).
-    private var commentsOn = true
-    private var commentColRef: LinearLayout? = null
-    private val shownCommentIds = mutableSetOf<String>()
-    @Volatile private var chatPollRunning = false
-    private fun startCommentPolling() {
-        if (chatPollRunning) return
-        val token = ytAccessToken; val bid = ytBroadcastId
-        if (token.isBlank() || bid.isBlank()) return
-        chatPollRunning = true
-        thread {
-            var chatId = ""
-            var pageToken = ""
-            var first = true
-            while (chatPollRunning) {
-                try {
-                    if (chatId.isBlank()) {
-                        chatId = YouTubeLive.liveChatId(token, bid)
-                        if (chatId.isBlank()) { Thread.sleep(5000); continue }
-                    }
-                    val page = YouTubeLive.chatMessages(token, chatId, pageToken)
-                    pageToken = page.nextPageToken
-                    val fresh = page.msgs.filter { it.id !in shownCommentIds }
-                    fresh.forEach { shownCommentIds.add(it.id) }
-                    // Pehli baar sirf aakhiri 3, baad me saare naye
-                    val show = if (first) fresh.takeLast(3) else fresh.takeLast(12)
-                    first = false
-                    if (show.isNotEmpty()) runOnUiThread {
-                        show.forEach { addCommentBubble(it.author, it.text) }
-                    }
-                    Thread.sleep(page.pollingMillis.coerceIn(4000L, 30000L))
-                } catch (_: Exception) {
-                    try { Thread.sleep(8000) } catch (_: Exception) {}
-                }
-            }
-        }
-    }
-    private fun stopCommentPolling() {
-        chatPollRunning = false
-        shownCommentIds.clear()
-        commentColRef?.removeAllViews()
-    }
-    private fun addCommentBubble(author: String, text: String) {
-        val col = commentColRef ?: return
-        if (!commentsOn) return
-        val bubble = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                setColor(Color.argb(205, 6, 24, 46))
-                cornerRadius = dp(14).toFloat()
-                setStroke(dp(1), Color.argb(90, 255, 255, 255))
-            }
-            setPadding(dp(10), dp(6), dp(10), dp(6))
-            layoutParams = LinearLayout.LayoutParams(
-                dp(300), LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(6) }
-            alpha = 0f; translationY = dp(24).toFloat()
-        }
-        bubble.addView(TextView(this).apply {
-            this.text = author; textSize = 12f; typeface = fontBold
-            setTextColor(yellow); includeFontPadding = false
-            maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
-        })
-        bubble.addView(TextView(this).apply {
-            this.text = text; textSize = 13.5f; typeface = fontMedium
-            setTextColor(Color.WHITE); includeFontPadding = false
-            maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
-        })
-        col.addView(bubble)
-        bubble.animate().alpha(1f).translationY(0f).setDuration(280).start()
-        // Sirf 3 comment — purana upar jaakar gayab
-        while (col.childCount > 3) {
-            val old = col.getChildAt(0)
-            col.removeView(old)
-        }
-    }
-    private fun setSwipeHidden(hidden: Boolean) {
+    // v8.8: Comments button/feature hata diya (v8.5 button gaya tha).
+
+
+
+    private fun setSwipeHidden(hidden: Boolean, announce: Boolean = true) {
         swipeHidden = hidden
-        val vis = if (hidden) View.GONE else View.VISIBLE
-        topBarRef?.visibility = vis
-        // v6.41: REPLAY/BALL samet saare button gayab, sirf video
-        // (score strip stream me rehti hai, wo button nahi hai).
-        liveControlViews.forEach { it.visibility = vis }
-        commentColRef?.visibility =
-            if (hidden || !commentsOn) View.GONE else View.VISIBLE
-        toast(if (hidden) "Buttons hidden — slide again to show"
-            else "Buttons back")
+        if (hidden) {
+            // v6.41/v8.8: REPLAY/BALL samet saare button gayab,
+            // sirf video + strip (strip GL overlay hai, button
+            // nahi, isliye woh rehti hai — preview aur live dono).
+            topBarRef?.visibility = View.GONE
+            liveControlViews.forEach { it.visibility = View.GONE }
+        } else if (fullscreenControls) {
+            // View=Full wali halat wapas: sirf Quick dikhe.
+            topBarRef?.visibility = View.VISIBLE
+            topBarRef?.let { bar ->
+                for (i in 0 until bar.childCount)
+                    bar.getChildAt(i).visibility = View.INVISIBLE
+            }
+            liveControlViews.forEach { it.visibility = View.GONE }
+            leftPanelRef?.let { col ->
+                col.visibility = View.VISIBLE
+                for (i in 1 until col.childCount)
+                    col.getChildAt(i).visibility = View.GONE
+            }
+            if (::statusText.isInitialized)
+                statusText.visibility = View.GONE
+        } else {
+            topBarRef?.visibility = View.VISIBLE
+            liveControlViews.forEach { it.visibility = View.VISIBLE }
+        }
+        if (announce) toast(if (hidden)
+            "Buttons hidden — tap to show" else "Buttons back")
     }
     private val chromaFilter = ChromaFilterRender()
     private var chromaAdded = false
@@ -556,9 +550,9 @@ class MainActivity : Activity(), ConnectChecker {
     private val sharpnessFilter = SharpnessFilterRender()
     private val camFiltersAdded = mutableSetOf<Any>()
     private var cameraFilterMode = 0
-    private var filterBtnRef: Button? = null
     // v6.5: live detail line (quality/FPS/bitrate/net asal number)
     private var detailPillRef: TextView? = null
+    private var liveIndicatorBoxRef: View? = null
     private var actualBitrateKbps = 0
     private var lastTxBytes = -1L
     private var lastTxAt = 0L
@@ -586,14 +580,8 @@ class MainActivity : Activity(), ConnectChecker {
     private val countdownHandler = Handler(Looper.getMainLooper())
     // Zoom pill bar (v1.5); team-initial circles removed in v1.7
     private var selectedZoom = 1f
-    private var tickerOn = false // score ticker removed (v3.1)
-    // Rotating score ticker (v1.5): segment advances every few seconds;
-    // a score change flashes the ticker briefly.
-    private var tickerSegment = 0
-    private var tickerFlashKind = 0
-    private var tickerFlashUntil = 0L
-    private var lastTickerSnapshot = ""
-    private var lastTickerWickets = -1
+    private var lastScoreSnapshot = ""
+    private var lastScoreWickets = -1
     // Event animation (FOUR!/SIX!/WICKET!/FIFTY!/CENTURY!) from score change
     private var eventText = ""; private var eventSub = ""; private var eventColor = 0
     private var eventStartAt = 0L; private var eventAnimating = false
@@ -626,7 +614,6 @@ class MainActivity : Activity(), ConnectChecker {
     private var replayCardStartAt = 0L
     private var replayCardUntil = 0L
     private var replayGen = 0
-    private var replayLiveBtn: Button? = null // purana top LIVE (ab istemal nahi)
     // v6.29: replay ke samay wahi REPLAY button laal LIVE banega,
     // BALL save hone par hara hoga (Askar approved design)
     private var replayBtnRef: LinearLayout? = null
@@ -673,17 +660,15 @@ class MainActivity : Activity(), ConnectChecker {
     private var previewPausedAt = 0L
     private var ballMarkCount = 0
     private var leftPanelRef: LinearLayout? = null
-    private var pauseBtnRef: Button? = null
     private var replayPlayer: MediaPlayer? = null
     private var replayFilter: SurfaceFilterRender? = null
     private val replayHandler = Handler(Looper.getMainLooper())
-    private val tickerHandler = Handler(Looper.getMainLooper())
-    private val tickerRunnable = object : Runnable {
+    private val stripHandler = Handler(Looper.getMainLooper())
+    private val stripRunnable = object : Runnable {
         override fun run() {
             // v6.12: strip har second refresh — live screen par bhi
             // aur home par Resume wali halat me stream ke andar bhi
             if ((liveMode || liveInBackground) && stripOn) {
-                tickerSegment++
                 // v6.98 (Askar: strip "blik kar rhi hai"): har
                 // 5 sec filter hata-kar dobara lagane se strip
                 // jhapakti thi. Ab filter sirf tab lagega jab
@@ -692,7 +677,7 @@ class MainActivity : Activity(), ConnectChecker {
                 if (!filterAdded) ensureFilter()
                 refreshOverlay()
             }
-            tickerHandler.postDelayed(this, 1000)
+            stripHandler.postDelayed(this, 1000)
         }
     }
     private var liveStatusBar: TextView? = null
@@ -758,10 +743,8 @@ class MainActivity : Activity(), ConnectChecker {
         }
         micOffRef?.visibility = if (micOn) View.GONE else View.VISIBLE
     }
-    private var batteryPillRef: Button? = null
     // In-app update (v1.2)
     private lateinit var updateStatus: TextView
-    private lateinit var updateUrlInput: EditText
     private var pendingInstallFile: File? = null
     private var updateCheckRunning = false
     private var updateDialogShowing = false
@@ -772,7 +755,7 @@ class MainActivity : Activity(), ConnectChecker {
             if (liveInBackground && isLiveSessionActive()) {
                 val sec = if (liveStartedAt > 0)
                     (System.currentTimeMillis() - liveStartedAt) / 1000 else 0
-                resumeLiveButtonRef?.text = "▶ Resume Stream\n" +
+                resumeLiveButtonRef?.text = "▶ Resume Stream  " +
                     String.format(Locale.US, "%02d:%02d:%02d",
                         sec / 3600, (sec % 3600) / 60, sec % 60)
             }
@@ -844,10 +827,10 @@ class MainActivity : Activity(), ConnectChecker {
                 cornerRadius = dp(12).toFloat()
             }
         }
-        // v6.17 (Askar): SHARE upar wali row me hi rahega
-        // (Flip Quick menu me gaya); live link na ho to dabane
-        // par saaf bata dega, fake share nahi.
-        shareLiveButton?.visibility = View.VISIBLE
+        // v8.5 (Askar): SHARE sirf live start ke baad dikhega,
+        // preview me nahi.
+        shareLiveButton?.visibility =
+            if (live && !fullscreenControls) View.VISIBLE else View.GONE
     }
 
     /** v6.11: chalti live ka link share karo (WhatsApp wagera). */
@@ -995,6 +978,26 @@ class MainActivity : Activity(), ConnectChecker {
             (prefs().getString("fb_page_id", "") ?: "").isNotBlank() &&
             (prefs().getString("fb_page_token", "") ?: "").isNotBlank()
 
+    /** v8.5 (Askar): GO LIVE tabhi kaam karega jab YouTube
+     *  connect + ON ho. Na ho to title page nahi khulega,
+     *  pehle saaf batao aur home par Connect dikhao. */
+    private fun requireYouTubeForGoLive(fromLive: Boolean): Boolean {
+        if (shouldUseYouTubeLive()) return true
+        val connected = (prefs().getString("yt_channel", "") ?: "").isNotBlank() &&
+            (prefs().getString("yt_refresh", "") ?: "").isNotBlank()
+        AlertDialog.Builder(this, R.style.Theme_CricCast_Dialog)
+            .setTitle("YouTube connect karo")
+            .setMessage(if (connected)
+                "YouTube ON karo, phir GO LIVE chalega."
+                else "Pehle YouTube connect karo, phir GO LIVE chalega.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton(if (connected) "Home" else "Connect") { _, _ ->
+                if (fromLive) exitLiveToHome() else buildHomeUi()
+                if (!connected) startYouTubeSignIn()
+            }.show()
+        return false
+    }
+
     /** v6.10 approved flow: pehle camera preview, title sheet baad me. */
     private fun openCameraPreviewFirst(useYouTube: Boolean) {
         if (liveInBackground && isLiveSessionActive()) {
@@ -1030,7 +1033,6 @@ class MainActivity : Activity(), ConnectChecker {
         ensureCameraOn() // v6.11
         ensureFilter(); refreshOverlay(); applyCameraSettings()
         updateLiveTopButtons()
-        startCommentPolling()
         timerHandler.removeCallbacks(timerRunnable)
         timerHandler.post(timerRunnable)
         if (chConnected) forceChRefreshNow()
@@ -1217,11 +1219,11 @@ class MainActivity : Activity(), ConnectChecker {
                     if (index == 0) {
                         emptyLine(
                             if (error.isNotBlank())
-                                "Could not fetch channel lives: $error"
+                                "Could not load lives. Check net and retry."
                             else "No live on your channel right now. " +
                                 "Start GO LIVE — it will show here.")
                     } else if (error.isNotBlank()) {
-                        emptyLine("Channel list note: $error")
+                        emptyLine("Could not load lives. Check net and retry.")
                     }
                 }
             }
@@ -1280,10 +1282,8 @@ class MainActivity : Activity(), ConnectChecker {
                 ytBroadcastId = broadcast.broadcastId
                 ytIngestionUrl = broadcast.ingestionUrl
                 liveTitle = live.title
-                prefs().edit()
-                    .putString("yt_prev_link", broadcast.watchUrl)
-                    .putBoolean("stream_to_youtube", true)
-                    .apply()
+                recordBroadcastHistory(live.title, broadcast.watchUrl)
+                prefs().edit().putBoolean("stream_to_youtube", true).apply()
                 runOnUiThread {
                     pendingGoLiveUseYouTube = true
                     enterLive(startStream = true)
@@ -1348,16 +1348,15 @@ class MainActivity : Activity(), ConnectChecker {
             topBarRef?.visibility = View.GONE
             liveControlViews.forEach { it.visibility = View.GONE }
             rightColRef?.visibility = View.GONE
-            commentColRef?.visibility = View.GONE
         } else if (liveMode) {
             if (!swipeHidden && !fullscreenControls) {
                 topBarRef?.visibility = View.VISIBLE
                 liveControlViews.forEach { it.visibility = View.VISIBLE }
                 rightColRef?.visibility = View.VISIBLE
-                commentColRef?.visibility =
-                    if (commentsOn) View.VISIBLE else View.GONE
             } else if (swipeHidden) {
-                setSwipeHidden(true)
+                setSwipeHidden(true, announce = false)
+            } else if (fullscreenControls) {
+                setSwipeHidden(false, announce = false)
             }
             ensureCameraOn()
             ensureFilter(); refreshOverlay(); applyCameraSettings()
@@ -1378,7 +1377,6 @@ class MainActivity : Activity(), ConnectChecker {
         val bm = getSystemService(Context.BATTERY_SERVICE) as BatteryManager
         val battery = bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
         updateMicPill()
-        batteryPillRef?.text = "\uD83D\uDD0B $battery%"
         // v6.5: net speed asal — phone se bahar ja raha data (tx) nap kar
         try {
             val tx = TrafficStats.getTotalTxBytes()
@@ -1439,7 +1437,7 @@ class MainActivity : Activity(), ConnectChecker {
         background = GradientDrawable().apply { setColor(bg); cornerRadius = dp(10).toFloat() }
         layoutParams = LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-        ).apply { topMargin = dp(4); bottomMargin = dp(4) }
+        ).apply { topMargin = dp(5); bottomMargin = dp(5) }
         setPadding(dp(8), dp(8), dp(8), dp(8))
     }
 
@@ -1501,8 +1499,6 @@ class MainActivity : Activity(), ConnectChecker {
         } catch (_: Throwable) {}
         try {
             loadPrefs()
-            savedTicker = prefs().getString("ticker", "") ?: ""
-            tickerOn = false // ticker removed v3.1, ignore old pref
         } catch (_: Throwable) {}
         try {
             // v6.27 (Askar): naam/mobile login page hata diya —
@@ -1526,7 +1522,7 @@ class MainActivity : Activity(), ConnectChecker {
         try { handleOAuthRedirect(intent) } catch (_: Throwable) {}
         timerHandler.postDelayed(heartbeatRunnable, 60_000)
         timerHandler.postDelayed(timerRunnable, 2000)
-        tickerHandler.postDelayed(tickerRunnable, 5000)
+        stripHandler.postDelayed(stripRunnable, 5000)
         // v6.8: update popup jaldi — app khulte hi 1.5 second me check
         timerHandler.postDelayed({
             try { maybeAutoCheckUpdate() } catch (_: Throwable) {}
@@ -1686,7 +1682,6 @@ class MainActivity : Activity(), ConnectChecker {
     private fun captureInputs() {
         if (::streamKeyInput.isInitialized) savedStreamKey = streamKeyInput.text.toString()
         if (::rtmpUrlInput.isInitialized) savedRtmpBase = rtmpUrlInput.text.toString()
-        if (::tickerInput.isInitialized) savedTicker = tickerInput.text.toString()
     }
 
     override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, results: IntArray) {
@@ -1703,11 +1698,10 @@ class MainActivity : Activity(), ConnectChecker {
     }
 
     override fun onDestroy() {
-        chatPollRunning = false
         super.onDestroy()
         timerHandler.removeCallbacks(timerRunnable)
         timerHandler.removeCallbacks(heartbeatRunnable)
-        tickerHandler.removeCallbacks(tickerRunnable)
+        stripHandler.removeCallbacks(stripRunnable)
         chConnected = false
         chPollRunning = false
         chHandler.removeCallbacks(chPoll)
@@ -1789,26 +1783,19 @@ class MainActivity : Activity(), ConnectChecker {
         if ((!liveMode && !liveInBackground) || !::camera.isInitialized) return
         // Strip refreshes on every score update (CricHeroes poll and
         // manual scoring both come through here).
-        // Immediate ticker refresh + flash when the score actually changes
-        // (CricHeroes poll or manual BALL both land here).
+        // Score badle to event (FOUR/SIX/WICKET) turant pakdo
+        // (CricHeroes poll ya manual BALL, dono yahin aate hain).
         val snapshot = "${state.runs}/${state.wickets}/${state.legalBalls}/" +
             state.thisOver.joinToString(",")
-        if (lastTickerSnapshot.isNotEmpty() && snapshot != lastTickerSnapshot) {
-            tickerFlashKind = when {
-                lastTickerWickets >= 0 && state.wickets > lastTickerWickets -> 2
-                state.thisOver.lastOrNull() in listOf("4", "6") -> 1
-                else -> 3
-            }
-            tickerFlashUntil = System.currentTimeMillis() + 1800
-            tickerHandler.postDelayed({ if (liveMode) refreshOverlay() }, 1900)
+        if (lastScoreSnapshot.isNotEmpty() && snapshot != lastScoreSnapshot) {
+            stripHandler.postDelayed({ if (liveMode) refreshOverlay() }, 1900)
             detectScoreEvent()
         }
         prevEventRuns = state.runs; prevEventWickets = state.wickets; prevEventBalls = state.legalBalls
-        lastTickerSnapshot = snapshot
-        lastTickerWickets = state.wickets
+        lastScoreSnapshot = snapshot
+        lastScoreWickets = state.wickets
         ensureFilter()
         if (!stripOn) {
-            liveStripView?.visibility = View.GONE
             if (lastOverlayKey != "off") {
                 lastOverlayKey = "off"
                 overlayFilter.setImage(android.graphics.Bitmap.createBitmap(2, 2, android.graphics.Bitmap.Config.ARGB_8888))
@@ -1820,7 +1807,6 @@ class MainActivity : Activity(), ConnectChecker {
         val nowMs = System.currentTimeMillis()
         val cards = buildPlayerCards()
         val scorecardData = buildScorecard()
-        val flash = if (nowMs < tickerFlashUntil) tickerFlashKind else 0
         val evText = if (nowMs < replayCardUntil) "REPLAY" else eventText
         val evProgress = if (nowMs < replayCardUntil)
                 ((nowMs - replayCardStartAt) / 1400f).coerceIn(0f, 1f)
@@ -1833,24 +1819,23 @@ class MainActivity : Activity(), ConnectChecker {
         // score, card, event animation (progress bucket),
         // result band ki 10-sec expiry aur final-strip bitmap
         // sab key me hain, isliye asal badlav kabhi rukega nahi.
+        // v7.4: overlay HTML bitmap ab strip ko dhakta nahi —
+        // native strip/scorecard hi render hoga (StripRenderer),
+        // isliye WebView capture bhi band, blink ka raasta band.
         val resultVisible = state.matchResult.isNotBlank() &&
             (state.matchResultAt == 0L || nowMs - state.matchResultAt < 10000)
         val overlayKey = listOf(
             streamWidth, streamHeight, stripDesign, themeIndex,
-            premium, savedTicker.trim(), tickerOn, showScorecard,
+            showScorecard,
             state.toString(), cards.toString(),
-            scorecardData.toString(), flash, evText, eventSub,
+            scorecardData.toString(), evText, eventSub,
             eventColor, (evProgress * 30).toInt(), resultVisible,
             System.identityHashCode(StripRenderer.finalStripBitmap)
         ).joinToString("|")
         if (overlayKey == lastOverlayKey) return
         lastOverlayKey = overlayKey
         val bmp = StripRenderer.renderOverlay(
-            streamWidth, streamHeight, state, theme,
-            savedTicker.trim(), premium, cards,
-            tickerSegment = tickerSegment,
-            tickerFlash = flash,
-            showScoreTicker = tickerOn,
+            streamWidth, streamHeight, state, theme, cards,
             showScorecard = showScorecard,
             scorecard = scorecardData,
             eventText = evText,
@@ -1874,6 +1859,14 @@ class MainActivity : Activity(), ConnectChecker {
     // Wrapper sirf viewport/background ke liye hai; strip ka HTML,
     // CSS, color, size aur border bilkul change nahi hota. Neeche
     // JS sirf live score data ids me bharta hai.
+
+    // ---------- v7.3 Askar overlay file (strip/card/event) ----------
+    // File assets me byte-to-byte; JS ko asal live data milta hai,
+    // sample/demo data nahi. Theme chuni strip se: 1 Default,
+    // 2 Final, 3 Purple, 4 Black-Red, 5 Green.
+
+
+
     private fun ensureFinalStripWebView() {
         if (finalStripWebView != null) return
         try {
@@ -2179,7 +2172,7 @@ class MainActivity : Activity(), ConnectChecker {
         shownOutCardKeys.clear()
         shownNewBatterKeys.clear()
         prevEventRuns = -1; prevEventWickets = -1; prevEventBalls = -1
-        lastTickerSnapshot = ""; lastTickerWickets = -1
+        lastScoreSnapshot = ""; lastScoreWickets = -1
         prevBatterFigures = emptyMap(); prevCardWickets = -1
         prevBowlerName = ""; autoCardUntil.clear()
         eventText = ""; eventSub = ""; eventStartAt = 0
@@ -2239,11 +2232,11 @@ class MainActivity : Activity(), ConnectChecker {
                     }
                     refreshOverlay()
                     if (System.currentTimeMillis() - eventStartAt < 2850)
-                        tickerHandler.postDelayed(this, 66)
+                        stripHandler.postDelayed(this, 66)
                     else { eventText = ""; eventStartAt = 0; eventAnimating = false; refreshOverlay() }
                 }
             }
-            tickerHandler.postDelayed(step, 66)
+            stripHandler.postDelayed(step, 66)
         }
     }
 
@@ -2613,7 +2606,7 @@ class MainActivity : Activity(), ConnectChecker {
             if (freshAppeared.isNotEmpty()) {
                 lastNewBatterName = freshAppeared.first()
                 autoCardUntil["batsman"] = now + 4_000
-                tickerHandler.postDelayed({ if (liveMode) refreshOverlay() }, 4_200)
+                stripHandler.postDelayed({ if (liveMode) refreshOverlay() }, 4_200)
             }
             val wicketRose = prevCardWickets >= 0 && state.wickets > prevCardWickets
             val outNameKey = disappeared.firstOrNull()
@@ -2639,7 +2632,7 @@ class MainActivity : Activity(), ConnectChecker {
                         "${state.runs}/${state.wickets}", state.oversText)
                 }
                 autoCardUntil["out"] = now + 4_000
-                tickerHandler.postDelayed({ if (liveMode) refreshOverlay() }, 4_200)
+                stripHandler.postDelayed({ if (liveMode) refreshOverlay() }, 4_200)
             }
         }
         prevBatterFigures = figures
@@ -2654,7 +2647,7 @@ class MainActivity : Activity(), ConnectChecker {
             if (bowlerName.lowercase() in seenBowlers)
                 autoCardUntil["return"] = now + 4_000
             else autoCardUntil["bowler"] = now + 4_000
-            tickerHandler.postDelayed({ if (liveMode) refreshOverlay() }, 4_200)
+            stripHandler.postDelayed({ if (liveMode) refreshOverlay() }, 4_200)
         }
         if (bowlerName.isNotBlank()) {
             seenBowlers.add(bowlerName.lowercase())
@@ -2688,10 +2681,16 @@ class MainActivity : Activity(), ConnectChecker {
                 if (outBatter.name.isNotBlank()) rows += ScorecardBatter(
                     outBatter.name, outBatter.dismissal.ifBlank { "Out" },
                     outBatter.runs, outBatter.balls, outBatter.fours, outBatter.sixes)
-                rows += ScorecardBatter(state.striker.name, "Not out",
+                // v7.4: naam na aaya ho to khali row — fake
+                // "Not out 0 0" kabhi nahi (Askar screenshot).
+                if (state.striker.name.isNotBlank()) rows += ScorecardBatter(
+                    state.striker.name, "Not out",
                     state.striker.runs.toString(), state.striker.balls.toString())
-                rows += ScorecardBatter(state.nonStriker.name, "Not out",
-                    state.nonStriker.runs.toString(), state.nonStriker.balls.toString())
+                if (state.nonStriker.name.isNotBlank() &&
+                    state.nonStriker.name != state.striker.name)
+                    rows += ScorecardBatter(state.nonStriker.name, "Not out",
+                        state.nonStriker.runs.toString(),
+                        state.nonStriker.balls.toString())
                 rows
             }
         }
@@ -2722,7 +2721,9 @@ class MainActivity : Activity(), ConnectChecker {
             if (liveScorecardBatters.isNotEmpty()) emptyList()
             else trackedFall.toList()
         }
-        return ScorecardData(batters, bowlers, fall, manualScorecard.extrasDetail, liveYetToBat)
+        return ScorecardData(batters.filter { it.name.isNotBlank() },
+            bowlers.filter { it.name.isNotBlank() }, fall,
+            manualScorecard.extrasDetail, liveYetToBat)
     }
 
     private fun parseScorecardText(batText: String, bowlText: String, fallText: String) {
@@ -2862,48 +2863,66 @@ class MainActivity : Activity(), ConnectChecker {
         return cards.takeLast(1)
     }
 
-    /** Scoreboard lines under the CricHeroes card on the home screen. */
+    /** Home live score card (v7.7 file) — asal data hi, fake nahi. */
     private fun updateScoreboardCard() {
         val title = chScoreTitle ?: return
-        val line = chScoreLine ?: return
         val match = chMatch
-        if (!chConnected || match == null) {
-            title.text = "○ No match connected"
-            line.text = ""
-            title.visibility = View.VISIBLE; line.visibility = View.GONE
+        val connected = chConnected && match != null
+        homeLiveBadge = null
+        homeMatchBtn?.apply {
+            text = if (connected) "Remove" else "Connect"
+            setTextColor(if (connected) Color.rgb(255, 115, 137)
+                else Color.rgb(6, 21, 44))
+            background = GradientDrawable().apply {
+                setColor(if (connected) Color.TRANSPARENT
+                    else Color.rgb(255, 198, 26))
+                cornerRadius = dp(12).toFloat()
+                if (connected) setStroke(dp(1), Color.rgb(255, 115, 137))
+            }
+        }
+        fun cleanDashes() {
+            homeScoreBlock?.visibility = View.VISIBLE
+            homeScoreTeam?.text = "\u2014"
+            homeScoreBig?.text = "\u2014"
+            homeScoreOvers?.text = "\u2014 overs\nCRR \u2014"
+            homeBatter1?.text = "\u2014"; homeBatter1Fig?.text = "\u2014"
+            homeBatter2?.text = "\u2014"; homeBatter2Fig?.text = "\u2014"
+            homeBowler?.text = "Bowler: \u2014"; homeBowlerFig?.text = "\u2014"
+        }
+        if (!connected) {
+            title.text = "Match not connected"
+            cleanDashes()
+            chScoreLine?.visibility = View.GONE
+            if (::chStatus.isInitialized) {
+                chStatus.visibility = View.VISIBLE
+                chStatus.text = "Paste a link and tap Connect"
+            }
             return
         }
-        title.visibility = View.VISIBLE; line.visibility = View.VISIBLE
-        val teams = listOf(match.teamA, match.teamB).filter { it.isNotBlank() }
-            .joinToString(" vs ")
+        val teams = listOf(match!!.teamA, match.teamB)
+            .filter { it.isNotBlank() }.joinToString(" vs ")
         title.text = teams.ifBlank { "CricHeroes Match" }
+        if (lastChScoreAt <= 0 || !state.scoreStarted) {
+            cleanDashes()
+            return
+        }
+        homeScoreBlock?.visibility = View.VISIBLE
+        homeScoreTeam?.text = state.teamName.uppercase(Locale.US)
+        homeScoreBig?.text = "${state.runs}/${state.wickets}"
         val crr = if (state.legalBalls > 0) state.crr else 0.0
-        val need = when {
-            state.isChase -> " · Need ${state.runsNeeded} off ${state.ballsLeft}"
-            else -> ""
+        homeScoreOvers?.text = "${state.oversText} overs\nCRR " +
+            String.format(Locale.US, "%.2f", crr) +
+            if (state.isChase) "\nNeed ${state.runsNeeded} off ${state.ballsLeft}" else ""
+        fun batterRow(name: TextView?, fig: TextView?, b: Batter, star: Boolean) {
+            val ok = b.name.isNotBlank() && b.name != "BATTER 1" && b.name != "BATTER 2"
+            name?.text = if (ok) (if (star) "\u2605 " else "") + b.name else "\u2014"
+            fig?.text = if (ok) "${b.runs} (${b.balls})" else "\u2014"
         }
-        val batters = buildString {
-            if (state.batter1.name.isNotBlank() && state.batter1.name != "BATTER 1") {
-                append("\n★ ${state.striker.name} ${state.striker.runs}(${state.striker.balls})")
-                if (state.nonStriker.name.isNotBlank() &&
-                    state.nonStriker.name != "BATTER 2")
-                    append(" · ${state.nonStriker.name} " +
-                        "${state.nonStriker.runs}(${state.nonStriker.balls})")
-            }
-            if (state.bowler.name.isNotBlank() && state.bowler.name != "BOWLER")
-                append("\nBowler: ${state.bowler.name} ${state.bowler.figuresText}")
-            if (state.thisOver.isNotEmpty())
-                append(" · This over: ${state.thisOver.joinToString(" ")}")
-        }
-        // v4.5: ek hi status line — score na aaye to sirf chStatus
-        // ("Fetching match…") dikhe, "Waiting for score" alag se nahi.
-        if (lastChScoreAt > 0) {
-            line.visibility = View.VISIBLE
-            line.text = "${state.teamName}: ${state.runs}/${state.wickets} (${state.oversText} ov)" +
-                " · CRR ${String.format(Locale.US, "%.2f", crr)}$need$batters"
-        } else {
-            line.text = ""; line.visibility = View.GONE
-        }
+        batterRow(homeBatter1, homeBatter1Fig, state.striker, true)
+        batterRow(homeBatter2, homeBatter2Fig, state.nonStriker, false)
+        val bwOk = state.bowler.name.isNotBlank() && state.bowler.name != "BOWLER"
+        homeBowler?.text = if (bwOk) "Bowler: ${state.bowler.name}" else "Bowler: \u2014"
+        homeBowlerFig?.text = if (bwOk) state.bowler.figuresText else "\u2014"
     }
 
     private fun updateSummary() = updateScoreboardCard()
@@ -2924,29 +2943,6 @@ class MainActivity : Activity(), ConnectChecker {
         ).apply { bottomMargin = dp(18) }
     }
 
-    private fun bigButton(text: String, bg: Int, fg: Int = Color.BLACK): Button =
-        Button(this).apply {
-            this.text = text; setTextColor(fg); textSize = 17f
-            typeface = fontBold; letterSpacing = 0.05f; isAllCaps = false
-            background = GradientDrawable().apply {
-                setColor(bg); cornerRadius = dp(16).toFloat()
-            }
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(58)
-            ).apply { topMargin = dp(6); bottomMargin = dp(6) }
-        }
-
-    private fun outlineButton(text: String): Button = Button(this).apply {
-            this.text = text; setTextColor(Color.rgb(41, 182, 246)); textSize = 15f
-            typeface = fontBold; letterSpacing = 0.04f; isAllCaps = false
-        background = GradientDrawable().apply {
-            setColor(Color.TRANSPARENT); cornerRadius = dp(16).toFloat()
-            setStroke(dp(2), Color.rgb(41, 182, 246))
-        }
-        layoutParams = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.MATCH_PARENT, dp(56)
-        ).apply { topMargin = dp(6); bottomMargin = dp(6) }
-    }
 
 
     /** Hidden-but-real-sized WebView: tiny/alpha views get throttled and
@@ -3043,32 +3039,48 @@ class MainActivity : Activity(), ConnectChecker {
     private fun buildHomeUi() {
         highlightsOpen = false
         profileOpen = false
-        // v3.9: clean home like the reference video, CricCast branding kept —
-        // centred logo + tagline, thin-outline navy cards, side-by-side
-        // yellow/red-outline buttons, score inset box, Facebook card,
-        // red GO LIVE, Preview/Resume row and a bottom navigation bar.
-        applyImmersive(false) // v4.5: home kabhi status bar ke neeche na kate
-        window.statusBarColor = Color.rgb(7, 22, 42)
-        window.navigationBarColor = Color.rgb(7, 22, 42)
-        val bg = Color.rgb(7, 22, 42) // #07162A (Askar XML)
-        val cardBg = Color.rgb(13, 33, 58) // #0D213A photo card
-        val insetBg = Color.rgb(8, 24, 39)
-        val border = Color.rgb(30, 55, 85)
-        val red = Color.rgb(244, 63, 94)
+        // v8.6: Askar nayi home file ke hisab se native home.
+        // Home par match link nahi — sirf YouTube/Facebook/
+        // Go Live/Resume. v8.3 Kotlin home file Design1
+        // (Compose file; app Views hai isliye design exact Views me).
+        // Pehle v8.0:
+        // logo file exact — logo 96, Stream to YouTube/Facebook
+        // alag box, peeli kinari photo, Resume, neeche menu.
+        // File me match/GO LIVE nahi the; purane kaam bachane
+        // ke liye match card + GO LIVE photo ke neeche scroll me.
+        // PASTE/X/Connect/Remove, on-off menu, update barkarar.
+        applyImmersive(false)
+        window.statusBarColor = Color.rgb(8, 20, 44)
+        window.navigationBarColor = Color.rgb(8, 20, 44)
+        val bg = Color.rgb(8, 20, 44) // #08142C nayi home file
+        val cardBg = Color.rgb(16, 32, 63) // #10203F file
+        val insetBg = Color.rgb(26, 48, 96) // #1A3060 file
+        val border = Color.rgb(58, 85, 133) // #3A5585 file
+        val mutedBlue = Color.rgb(175, 192, 224) // #AFC0E0 nayi home file
+        val fileYellow = Color.rgb(255, 200, 20) // #FFC814 nayi home file
         val root = FrameLayout(this).apply { setBackgroundColor(bg) }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(10), dp(20), dp(104))
-        }
-        val scroll = ScrollView(this).apply {
-            setBackgroundColor(bg) // opaque: score WebView behind never shows
-            isVerticalScrollBarEnabled = false
+            // v7.9: poora solid navy — peeche chhupi CricHeroes
+            // WebView khali jagah/logo ke peeche se na dikhe.
+            setBackgroundColor(bg)
+            setPadding(dp(20), dp(40), dp(20), dp(20))
             layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT)
-            addView(content)
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT)
         }
-        root.addView(scroll)
-        // Score WebView created lazily on CONNECT; re-attach behind UI.
+        // File main overflow-y:auto — match/GO LIVE ke liye scroll,
+        // neeche menu fixed, uske upar content rukta hai.
+        root.addView(ScrollView(this).apply {
+            setBackgroundColor(bg)
+            isFillViewport = true
+            setPadding(0, 0, 0, dp(116))
+            clipToPadding = false
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT)
+            addView(content)
+        })
         chWebView?.let { wv ->
             (wv.parent as? android.view.ViewGroup)?.removeView(wv)
             root.addView(wv, 0)
@@ -3076,366 +3088,317 @@ class MainActivity : Activity(), ConnectChecker {
         }
         setContentView(root)
 
-        fun add(v: View) = content.addView(v)
-        fun rounded(fill: Int, stroke: Int? = null, radius: Int = 14) =
+        fun rounded(fill: Int, stroke: Int? = null, radius: Int = 12,
+                    strokeDp: Float = 1f) =
             GradientDrawable().apply {
                 setColor(fill); cornerRadius = dp(radius).toFloat()
-                if (stroke != null) setStroke(dp(1), stroke)
+                if (stroke != null)
+                    setStroke((strokeDp * resources.displayMetrics.density)
+                        .toInt().coerceAtLeast(1), stroke)
             }
-        fun homeCard(): LinearLayout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = rounded(cardBg, null, 24)
-            setPadding(dp(18), dp(18), dp(18), dp(18))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(14) }
-        }
-        fun homeTitle(icon: String, iconColor: Int, text: String,
-                      logoRes: Int = 0): LinearLayout {
-            // v6.88 (Askar photo+XML): title ke aage koi icon nahi,
-            // sirf "1 · CricHeroes Match" jaisa safed bold text.
-            return LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                addView(TextView(this@MainActivity).apply {
-                    this.text = text; textSize = 18f; setTextColor(Color.WHITE)
-                    typeface = fontBold; includeFontPadding = false
-                })
-            }
-        }
-        fun homeButton(text: String, fill: Int, fg: Int, stroke: Int? = null) =
+        fun fileButton(text: String, fill: Int, fg: Int,
+                       stroke: Int? = null, size: Float = 14f) =
             Button(this).apply {
-                this.text = text; setTextColor(fg); textSize = 15f
-                typeface = fontBold; letterSpacing = 0.03f; isAllCaps = false
+                this.text = text; setTextColor(fg); textSize = size
+                typeface = fontBold; isAllCaps = false
+                includeFontPadding = false
+                minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
                 background = rounded(fill, stroke, 12)
-                setPadding(dp(6), 0, dp(6), 0); maxLines = 1
-                if (android.os.Build.VERSION.SDK_INT >= 26)
-                    setAutoSizeTextTypeUniformWithConfiguration(
-                        11, 15, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(52)
-                ).apply { topMargin = dp(6); bottomMargin = dp(6) }
+                setPadding(dp(12), 0, dp(12), 0); maxLines = 1
             }
-        fun pairRow(a: View, b: View): LinearLayout =
-            LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                a.layoutParams = LinearLayout.LayoutParams(0, dp(54), 1f)
-                    .apply { marginEnd = dp(6); topMargin = dp(5); bottomMargin = dp(5) }
-                b.layoutParams = LinearLayout.LayoutParams(0, dp(54), 1f)
-                    .apply { marginStart = dp(6); topMargin = dp(5); bottomMargin = dp(5) }
-                addView(a); addView(b)
-            }
-        fun styleInput(e: EditText): EditText = e.apply {
-            background = rounded(insetBg, border, 12)
-            setHintTextColor(Color.rgb(135, 152, 179)); textSize = 15f
-            setPadding(dp(14), dp(12), dp(14), dp(12)); minHeight = dp(50)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply { topMargin = dp(4); bottomMargin = dp(4) }
-        }
 
-        // ----- Header: centred CricCast logo + tagline -----
+        // ----- Logo (Askar ki logo file, height 96 file) -----
         val channelName = prefs().getString("yt_channel", "") ?: ""
-        add(ImageView(this).apply {
-            setImageResource(R.drawable.open_logo)
+        content.addView(ImageView(this).apply {
+            setImageResource(R.drawable.criccast_logo_hd)
             scaleType = ImageView.ScaleType.FIT_CENTER
             adjustViewBounds = true
-            contentDescription = "CricCast"
-            // v5.2 (Askar photo): beech me CricCast logo, neeche tagline
+            contentDescription = "CricCast Live Studio"
+            layoutParams = LinearLayout.LayoutParams(dp(260),
+                LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                bottomMargin = dp(20)
+            }
+        })
+        // File: logo ke neeche peeli gradient line
+        content.addView(View(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.TRANSPARENT, fileYellow, Color.TRANSPARENT))
             layoutParams = LinearLayout.LayoutParams(
-                dp(170), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-                gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(4)
-            }
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(2)
+            ).apply { bottomMargin = dp(16) }
         })
-        add(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, dp(16))
-            addView(label("Every match, ", 20f, Color.WHITE, bold = true)
-                .apply { setPadding(0, 0, 0, 0) })
-            addView(label("live like TV", 20f, Color.rgb(255, 198, 26), bold = true)
-                .apply { setPadding(0, 0, 0, 0) })
-        })
-
-        // v6.22 (Askar design photo): Resume Live ab Preview Only
-        // ke bagal me barabar button (neeche), sirf live chalte
-        // time timer ke saath. Live na ho to bilkul nahi dikhega.
         resumeLiveButtonRef = null
-
-        // ----- Card 1: CricHeroes Match -----
-        val chCard = homeCard()
-        chCard.addView(homeTitle("", 0, "1 · CricHeroes Match", R.drawable.ic_ball_red))
-        chInput = styleInput(input("Paste match link",
-            prefs().getString("cricheroes", "") ?: ""))
-        chCard.addView(chInput)
-        chInput.onChange { prefs().edit().putString("cricheroes", it).apply() }
-        val connectBtn = homeButton("CONNECT MATCH", Color.rgb(255, 198, 26), Color.rgb(7, 22, 42))
-            .apply { textSize = 16f }
-        val removeBtn = homeButton("Remove match", Color.TRANSPARENT, red, red)
-            .apply {
-                textSize = 13f
-                visibility = if (chConnected) View.VISIBLE else View.GONE
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(40))
-                    .apply { gravity = Gravity.END }
-            }
-        chCard.addView(connectBtn)
-        // Score inset box: "No match connected" / teams + score + status.
-        val scoreBox = LinearLayout(this).apply {
+        // v8.4 order: Stream to, Go Live, Resume.
+        val streamHolder = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(8), 0, 0)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT)
         }
-        chScoreTitle = label("○ No match connected", 13f,
-            Color.rgb(169, 186, 211), bold = false)
-            .apply { setPadding(0, 0, 0, 0) }
-        chScoreLine = label("", 14f, Color.rgb(203, 219, 233), bold = false)
-            .apply { visibility = View.GONE; setPadding(0, dp(2), 0, 0) }
-        scoreBox.addView(chScoreTitle); scoreBox.addView(chScoreLine)
-        scoreBox.addView(removeBtn)
-        chStatus = label(if (chConnected) "⏳ Fetching match…" else "",
-            13f, muted, bold = false).apply {
-            setPadding(0, dp(4), 0, 0)
-            visibility = if (chConnected) View.VISIBLE else View.GONE
+        content.addView(streamHolder)
+        val resumeHolder = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT)
         }
-        scoreBox.addView(chStatus)
-        chCard.addView(scoreBox)
-        chRetryBtn = homeButton("↻ RETRY", Color.TRANSPARENT,
-            Color.rgb(41, 182, 246), Color.rgb(41, 182, 246))
-            .apply { visibility = View.GONE }
-        chCard.addView(chRetryBtn)
-        chRetryBtn!!.setOnClickListener {
-            chRetryBtn!!.visibility = View.GONE
-            chStatus.visibility = View.VISIBLE; chStatus.text = "⏳ Fetching match…"
-            chFailStreak = 0
-            refreshChFresh()
-            startChPolling()
-        }
-        connectBtn.setOnClickListener { connectCricHeroes() }
-        removeBtn.setOnClickListener { removeCricHeroes() }
-        add(chCard)
 
-        // ----- Card 2: YouTube (v6.88 photo: naam left, button right) -----
-        val ytCard = homeCard()
-        val ytRow = LinearLayout(this).apply {
+        // v8.4: Askar — home par match link/score card nahi.
+        // Sirf logo, YouTube, Facebook, Go Live, Resume.
+        // Match link Studio Panel/Quick me rahega.
+        homeLiveBadge = null
+        chScoreTitle = null; chScoreLine = null
+        homeScoreBlock = null; homeScoreTeam = null
+        homeScoreBig = null; homeScoreOvers = null
+        homeBatter1 = null; homeBatter1Fig = null
+        homeBatter2 = null; homeBatter2Fig = null
+        homeBowler = null; homeBowlerFig = null
+        homeMatchBtn = null; chRetryBtn = null
+
+        // ----- Stream to (file: h2 + alag YouTube/Facebook box) -----
+        streamHolder.addView(label("Stream to", 16f, mutedBlue)
+            .apply {
+                setPadding(0, 0, 0, 0)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply { bottomMargin = dp(16) }
+            })
+        fun circleBadge(text: String, color: Int, size: Float = 16f) =
+            label(text, size, Color.WHITE).apply {
+                gravity = Gravity.CENTER; setPadding(0, 0, 0, 0)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL; setColor(color)
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+            }
+        fun platformBox(borderColor: Int) = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            background = rounded(cardBg, borderColor, 20, 1.5f)
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(16) }
         }
+        fun optionsButton(onClick: () -> Unit) =
+            fileButton("⋮", Color.TRANSPARENT, Color.WHITE, null, 20f).apply {
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(44))
+                setPadding(dp(6), 0, dp(6), 0)
+                contentDescription = "Options"
+                setOnClickListener { onClick() }
+            }
+        fun showOptions(title: String, items: List<Pair<String, () -> Unit>>) {
+            AlertDialog.Builder(this, R.style.Theme_CricCast_Dialog)
+                .setTitle(title)
+                .setItems(items.map { it.first }.toTypedArray()) { _, i ->
+                    items[i].second()
+                }.show()
+        }
+        // YouTube row
+        val ytOn = prefs().getBoolean("stream_to_youtube", true)
+        val initials = channelName.firstOrNull()?.uppercase() ?: "Y"
         val ytLeft = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { marginStart = dp(12) }
         }
-        ytLeft.addView(homeTitle("", 0, "2 · YouTube"))
+        ytLeft.addView(label(channelName.ifBlank { "YouTube" }, 17f, Color.WHITE)
+            .apply { setPadding(0, 0, 0, 0) })
         ytStatus = label(
-            if (channelName.isNotBlank()) "✓ $channelName connected"
-            else "○ Not connected",
+            if (channelName.isNotBlank())
+                if (ytOn) "✓ YouTube connected" else "YouTube off"
+            else "Not connected",
             13f,
-            if (channelName.isNotBlank()) Color.rgb(61, 220, 151)
-            else Color.rgb(169, 186, 211),
-            bold = false).apply { setPadding(0, dp(5), 0, 0) }
+            if (channelName.isNotBlank() && ytOn) Color.rgb(91, 227, 154)
+            else mutedBlue,
+            bold = false).apply { setPadding(0, dp(2), 0, 0) }
         ytLeft.addView(ytStatus)
-        ytRow.addView(ytLeft)
-        val signInBtn = homeButton(
-            if (channelName.isNotBlank()) "Remove" else "Connect",
-            if (channelName.isNotBlank()) Color.rgb(51, 20, 32)
-            else Color.rgb(255, 198, 26),
-            if (channelName.isNotBlank()) Color.rgb(255, 122, 144)
-            else Color.rgb(7, 22, 42),
-            if (channelName.isNotBlank()) Color.rgb(255, 92, 119) else null)
-            .apply {
-                textSize = 15f
+        val ytRow = platformBox(Color.rgb(61, 220, 132)).apply { // #3DDC84 file
+            // File: laal gole me YouTube play wala nishan
+            addView(FrameLayout(this@MainActivity).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.rgb(217, 54, 67)) // #D93643 file
+                }
+                layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+                addView(ImageView(this@MainActivity).apply {
+                    setImageResource(R.drawable.ic_home_yt_outline)
+                    layoutParams = FrameLayout.LayoutParams(dp(24), dp(24),
+                        Gravity.CENTER)
+                })
+            })
+            addView(ytLeft)
+        }
+        if (channelName.isNotBlank()) {
+            // File jaisa peeli kinari wala on/off pill
+            ytRow.addView(FrameLayout(this).apply {
+                isClickable = true
+                contentDescription = "YouTube on/off"
+                background = rounded(Color.TRANSPARENT, fileYellow, 12, 2f)
+                layoutParams = LinearLayout.LayoutParams(dp(44), dp(24))
+                addView(View(this@MainActivity).apply {
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL
+                        setColor(if (ytOn) fileYellow else mutedBlue)
+                    }
+                    layoutParams = FrameLayout.LayoutParams(dp(16), dp(16),
+                        Gravity.CENTER_VERTICAL or
+                            if (ytOn) Gravity.END else Gravity.START
+                    ).apply { marginStart = dp(3); marginEnd = dp(3) }
+                })
+                setOnClickListener {
+                    val on = !ytOn
+                    val edit = prefs().edit().putBoolean("stream_to_youtube", on)
+                    if (on) edit.putBoolean("stream_to_facebook", false)
+                    edit.apply(); buildHomeUi()
+                }
+            })
+            ytRow.addView(optionsButton {
+                showOptions("YouTube", listOf(
+                    (if (ytOn) "Stream: On (tap to turn Off)"
+                     else "Stream: Off (tap to turn On)") to {
+                        val on = !ytOn
+                        val edit = prefs().edit()
+                            .putBoolean("stream_to_youtube", on)
+                        if (on) edit.putBoolean("stream_to_facebook", false)
+                        edit.apply()
+                        toast(if (on) "Stream to YouTube ON"
+                              else "Stream to YouTube OFF")
+                        buildHomeUi()
+                    },
+                    "Remove" to {
+                        prefs().edit().remove("yt_refresh")
+                            .remove("yt_channel")
+                            .remove("yt_channel_logo").apply()
+                        ytAccessToken = ""
+                        toast("YouTube account removed")
+                        buildHomeUi()
+                    }
+                ))
+            })
+        } else {
+            ytRow.addView(fileButton("Connect", Color.rgb(229, 72, 77),
+                Color.WHITE).apply {
                 layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(52))
-                    .apply { marginStart = dp(12) }
-                setPadding(dp(22), 0, dp(22), 0)
-            }
-        ytRow.addView(signInBtn)
-        ytCard.addView(ytRow)
-        signInBtn.setOnClickListener {
-            if (channelName.isNotBlank()) {
-                prefs().edit().remove("yt_refresh").remove("yt_channel")
-                    .remove("yt_channel_logo").apply()
-                ytAccessToken = ""
-                toast("YouTube account removed")
-                buildHomeUi()
-            } else startYouTubeSignIn()
+                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(44))
+                setPadding(dp(16), 0, dp(16), 0)
+                setOnClickListener { startYouTubeSignIn() }
+            })
         }
-        val ytToggleRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(12), 0, 0)
-        }
-        ytToggleRow.addView(label("Stream to YouTube", 16f, Color.WHITE,
-            bold = false).apply {
-            setPadding(0, 0, 0, 0)
-            layoutParams = LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        ytToggleRow.addView(Switch(this).apply {
-            isChecked = prefs().getBoolean("stream_to_youtube", true)
-            thumbTintList = android.content.res.ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(Color.rgb(7, 22, 41), Color.rgb(120, 135, 150)))
-            trackTintList = android.content.res.ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(yellow, Color.rgb(45, 65, 88)))
-            setOnCheckedChangeListener { _, on ->
-                val edit = prefs().edit()
-                    .putBoolean("stream_to_youtube", on)
-                // v6.32: ek time par ek hi destination
-                if (on) edit.putBoolean("stream_to_facebook", false)
-                edit.apply()
-                toast(if (on) "Stream to YouTube ON"
-                      else "Stream to YouTube OFF")
-                if (on) buildHomeUi()
-            }
-        })
-        ytCard.addView(ytToggleRow)
-        add(ytCard)
-
-        // ----- Card 3: Facebook (v6.88 photo: naam left, Connect right) -----
-        val fbCard = homeCard()
+        streamHolder.addView(ytRow)
+        // Facebook row
         val fbPageName = prefs().getString("fb_page_name", "") ?: ""
         val fbConnected = fbPageName.isNotBlank() &&
             (prefs().getString("fb_page_token", "") ?: "").isNotBlank()
-        val fbRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
+        val fbOn = prefs().getBoolean("stream_to_facebook", false) && fbConnected
         val fbLeft = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0,
                 LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { marginStart = dp(12) }
         }
-        fbLeft.addView(homeTitle("", 0, "3 · Facebook"))
+        fbLeft.addView(label(if (fbConnected) fbPageName else "Facebook", 17f, Color.WHITE)
+            .apply { setPadding(0, 0, 0, 0) })
         fbStatus = label(
-            if (fbConnected) "✓ $fbPageName connected" else "○ Not connected",
+            if (fbConnected) "✓ Connected" else "Not connected",
             13f,
-            if (fbConnected) Color.rgb(61, 220, 151)
-            else Color.rgb(169, 186, 211),
-            bold = false).apply { setPadding(0, dp(5), 0, 0) }
+            if (fbConnected) Color.rgb(91, 227, 154) else mutedBlue,
+            bold = false).apply { setPadding(0, dp(2), 0, 0) }
         fbLeft.addView(fbStatus)
-        fbRow.addView(fbLeft)
-        val fbBtn = homeButton(
-            if (fbConnected) "Remove" else "Connect",
-            if (fbConnected) Color.rgb(51, 20, 32) else Color.rgb(21, 101, 216),
-            if (fbConnected) Color.rgb(255, 122, 144) else Color.WHITE,
-            if (fbConnected) Color.rgb(255, 92, 119) else null)
-            .apply {
-                textSize = 15f
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(52))
-                    .apply { marginStart = dp(12) }
-                setPadding(dp(22), 0, dp(22), 0)
-            }
-        fbRow.addView(fbBtn)
-        fbCard.addView(fbRow)
-        fbBtn.setOnClickListener {
-            if (fbConnected) {
-                prefs().edit().remove("fb_user_token").remove("fb_page_id")
-                    .remove("fb_page_name").remove("fb_page_token")
-                    .putBoolean("stream_to_facebook", false).apply()
-                toast("Facebook account removed")
-                buildHomeUi()
-            } else startFacebookSignIn()
+        val fbRow = platformBox(Color.rgb(45, 123, 240)).apply { // #2D7BF0 file
+            addView(circleBadge(
+                if (fbConnected) fbPageName.first().uppercase() else "f",
+                Color.rgb(23, 102, 214), 28f))
+            addView(fbLeft)
         }
-        val fbToggleRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(12), 0, 0)
-        }
-        fbToggleRow.addView(label("Stream to Facebook", 16f, Color.WHITE,
-            bold = false).apply {
-            setPadding(0, 0, 0, 0)
-            layoutParams = LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        fbToggleRow.addView(Switch(this).apply {
-            isChecked = prefs().getBoolean("stream_to_facebook", false) &&
-                fbConnected
-            thumbTintList = android.content.res.ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(Color.rgb(7, 22, 41), Color.rgb(120, 135, 150)))
-            trackTintList = android.content.res.ColorStateList(
-                arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()),
-                intArrayOf(yellow, Color.rgb(45, 65, 88)))
-            setOnCheckedChangeListener { sw, on ->
-                if (on && !fbConnected) {
-                    sw.isChecked = false
-                    toast("Connect Facebook first")
-                    return@setOnCheckedChangeListener
-                }
-                val edit = prefs().edit()
-                    .putBoolean("stream_to_facebook", on)
-                // v6.32: ek time par ek hi destination
-                if (on) edit.putBoolean("stream_to_youtube", false)
-                edit.apply()
-                toast(if (on) "Stream to Facebook ON"
-                      else "Stream to Facebook OFF")
-                if (on) buildHomeUi()
-            }
-        })
-        fbCard.addView(fbToggleRow)
-        val fbLiveOnRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(0, dp(10), 0, 0)
-        }
-        fbLiveOnRow.addView(label("Live on", 14f, muted, bold = false)
-            .apply {
-                setPadding(0, 0, dp(12), 0)
+        if (fbConnected) {
+            fbRow.addView(optionsButton {
+                showOptions("Facebook", listOf(
+                    (if (fbOn) "Stream: On (tap to turn Off)"
+                     else "Stream: Off (tap to turn On)") to {
+                        val on = !fbOn
+                        val edit = prefs().edit()
+                            .putBoolean("stream_to_facebook", on)
+                        if (on) edit.putBoolean("stream_to_youtube", false)
+                        edit.apply()
+                        toast(if (on) "Stream to Facebook ON"
+                              else "Stream to Facebook OFF")
+                        buildHomeUi()
+                    },
+                    "Change page" to { showFacebookPagePicker() },
+                    "Remove" to {
+                        prefs().edit().remove("fb_user_token")
+                            .remove("fb_page_id").remove("fb_page_name")
+                            .remove("fb_page_token")
+                            .putBoolean("stream_to_facebook", false).apply()
+                        toast("Facebook account removed")
+                        buildHomeUi()
+                    }
+                ))
             })
-        val fbPageBtn = homeButton(
-            (if (fbConnected) fbPageName else "Facebook Page") + "  ▾",
-            insetBg, Color.WHITE, border)
-        fbPageBtn.layoutParams = LinearLayout.LayoutParams(
-            0, dp(48), 1f)
-        fbPageBtn.setOnClickListener {
-            if (fbConnected) showFacebookPagePicker()
-            else startFacebookSignIn()
+        } else {
+            fbRow.addView(fileButton("Connect", Color.rgb(23, 102, 214),
+                Color.WHITE).apply {
+                setCompoundDrawablesWithIntrinsicBounds(
+                    R.drawable.ic_home_link, 0, 0, 0)
+                compoundDrawablePadding = dp(6)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(44))
+                setPadding(dp(14), 0, dp(14), 0)
+                setOnClickListener { startFacebookSignIn() }
+            })
         }
-        fbLiveOnRow.addView(fbPageBtn)
-        if (fbConnected) fbCard.addView(fbLiveOnRow)
-        add(fbCard)
+        streamHolder.addView(fbRow)
 
-        // v6.25 (Askar photo): 4 number Manual Stream Key card
-        // home se hata diya. Pehle se save ki hui key/RTMP value
-        // andar rehti hai, home par card nahi dikhega.
-
-        // ----- GO LIVE -----
-        // v6.29 (Askar): Preview Only aur "Went back?" text home
-        // se hate. Resume Stream sirf tab dikhega jab live chal
-        // rahi ho aur user live se bahar home aaya ho.
-        goLiveButton = homeButton("●  GO LIVE", Color.rgb(217, 20, 58), Color.WHITE)
-            .apply { textSize = 19f; layoutParams.height = dp(62) }
-        add(goLiveButton)
+        // ----- GO LIVE (peela, file) + Resume -----
+        val dest = when {
+            shouldUseFacebookLive() -> "Facebook"
+            shouldUseYouTubeLive() -> "YouTube"
+            else -> "YouTube"
+        }
+        goLiveButton = fileButton("Go Live", fileYellow, bg, fileYellow, 22f)
+            .apply {
+                setCompoundDrawablesWithIntrinsicBounds(
+                    R.drawable.ic_home_broadcast, 0, 0, 0)
+                compoundDrawablePadding = dp(12)
+                background = rounded(fileYellow, fileYellow, 22)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(68)
+                ).apply { bottomMargin = dp(16) }
+            }
+        content.addView(goLiveButton)
+        content.addView(resumeHolder)
         goLiveButton.setOnClickListener {
-            openCameraPreviewFirst(useYouTube = shouldUseYouTubeLive())
+            if (requireYouTubeForGoLive(fromLive = false))
+                openCameraPreviewFirst(useYouTube = true)
         }
         if (liveInBackground && isLiveSessionActive()) {
             val resumeSec = if (liveStartedAt > 0)
                 (System.currentTimeMillis() - liveStartedAt) / 1000 else 0L
-            val resumeBtn = homeButton(
-                "▶ Resume Stream\n" + String.format(Locale.US,
+            val resumeBtn = fileButton(
+                "▶ Resume Stream  " + String.format(Locale.US,
                     "%02d:%02d:%02d", resumeSec / 3600,
                     (resumeSec % 3600) / 60, resumeSec % 60),
-                Color.rgb(225, 29, 72), Color.WHITE)
-                .apply { maxLines = 2; textSize = 16f }
-            resumeBtn.layoutParams.height = dp(62)
+                Color.TRANSPARENT, Color.WHITE, fileYellow, 17f)
+                .apply {
+                    background = rounded(Color.TRANSPARENT, fileYellow, 18)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, dp(54)
+                    ).apply { bottomMargin = dp(12) }
+                }
             resumeLiveButtonRef = resumeBtn
             resumeBtn.setOnClickListener { showResumeStreamList() }
-            add(resumeBtn)
+            resumeHolder.addView(resumeBtn)
         }
         updateScoreboardCard()
         updateChStatusLine()
-
-        // v6.10: neeche sirf Home / Live / Gallery / Profile —
-        // Camera button Askar ne hataya.
-        addBottomNav(root, "Home") { scroll.smoothScrollTo(0, 0) }
+        addBottomNav(root, "Home", homeExact = true) { }
     }
 
     /** v6.10: bottom navigation — Home / Live / Gallery / Profile
@@ -3444,41 +3407,39 @@ class MainActivity : Activity(), ConnectChecker {
      *  preview aata hai, title sheet GO LIVE dabane par. */
     private fun addBottomNav(root: FrameLayout, selected: String,
                              profileExact: Boolean = false,
+                             homeExact: Boolean = false,
                              onHome: () -> Unit) {
-        val cardBg = Color.rgb(16, 37, 65)
-        val border = Color.rgb(39, 67, 95)
+        // v8.7: Askar home file nav exact har page par — card
+        // #10203F radius24 padding8, item60 radius16, icon22,
+        // label12 bold gap4, selected peeli 2dp kinari + peela
+        // icon/naam, baaki safed transparent kinari.
         val nav = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             background = GradientDrawable().apply {
-                // v6.99 Profile file: #112644, radius 20, margin 12
-                setColor(if (profileExact) Color.rgb(17, 38, 68)
-                    else Color.rgb(16, 38, 68))
-                cornerRadius = dp(if (profileExact) 20 else 24).toFloat()
+                setColor(Color.rgb(16, 32, 63))
+                cornerRadius = dp(24).toFloat()
             }
-            setPadding(dp(6), dp(6), dp(6), dp(6))
+            setPadding(dp(8), dp(8), dp(8), dp(8))
             layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                dp(if (profileExact) 68 else 76),
+                FrameLayout.LayoutParams.MATCH_PARENT, dp(76),
                 Gravity.BOTTOM).apply {
-                marginStart = dp(12); marginEnd = dp(12)
-                bottomMargin = dp(if (profileExact) 12 else 10)
+                marginStart = dp(20); marginEnd = dp(20)
+                bottomMargin = dp(20)
             }
         }
         val navItems = mutableListOf<Triple<LinearLayout, ImageView, TextView>>()
         fun selectNav(chosen: LinearLayout) {
             navItems.forEach { (item, icon, text) ->
                 val sel = item === chosen
-                item.background = if (sel) GradientDrawable().apply {
-                    setColor(Color.rgb(255, 198, 26))
-                    cornerRadius = dp(if (profileExact) 14 else 18).toFloat()
-                } else null
-                icon.setColorFilter(if (sel) Color.rgb(8, 24, 45)
-                    else if (profileExact) Color.rgb(197, 211, 230)
-                    else Color.WHITE)
-                text.setTextColor(if (sel) Color.rgb(8, 24, 45)
-                    else if (profileExact) Color.rgb(197, 211, 230)
-                    else Color.WHITE)
-                text.typeface = if (sel) fontBold else fontRegular
+                item.background = GradientDrawable().apply {
+                    setColor(Color.TRANSPARENT)
+                    cornerRadius = dp(16).toFloat()
+                    setStroke((2 * resources.displayMetrics.density).toInt(),
+                        if (sel) Color.rgb(255, 200, 20) else Color.TRANSPARENT)
+                }
+                val c = if (sel) Color.rgb(255, 200, 20) else Color.WHITE
+                icon.setColorFilter(c); text.setTextColor(c)
+                text.typeface = fontBold
             }
         }
         fun navItem(iconRes: Int, text: String, onClick: (View) -> Unit) {
@@ -3486,20 +3447,17 @@ class MainActivity : Activity(), ConnectChecker {
                 orientation = LinearLayout.VERTICAL
                 gravity = Gravity.CENTER
                 isClickable = true
-                layoutParams = LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+                layoutParams = LinearLayout.LayoutParams(0, dp(60), 1f).apply {
+                    marginStart = dp(3); marginEnd = dp(3)
+                }
             }
             val icon = ImageView(this).apply {
-                setImageResource(iconRes)
-                contentDescription = text
-                val sz = if (profileExact) 20 else 28
-                layoutParams = LinearLayout.LayoutParams(dp(sz), dp(sz))
+                setImageResource(iconRes); contentDescription = text
+                layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
             }
             item.addView(icon)
-            val labelView = label(text,
-                if (profileExact) 12f else 13f, Color.WHITE).apply {
-                gravity = Gravity.CENTER
-                setPadding(0, dp(if (profileExact) 3 else 2), 0, 0)
+            val labelView = label(text, 12f, Color.WHITE, bold = true).apply {
+                gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0)
             }
             item.addView(labelView)
             navItems += Triple(item, icon, labelView)
@@ -3513,16 +3471,10 @@ class MainActivity : Activity(), ConnectChecker {
         }
         navItem(R.drawable.ic_nav_gallery, "Gallery") { buildHighlightsUi() }
         navItem(R.drawable.ic_nav_profile, "Profile") { buildProfileUi() }
-        // v6.29 (Askar): menu ke neeche page nahi dikhna chahiye —
-        // menu ke peeche poora chauda navy patta, scroll content
-        // uske neeche chhup jayega.
         root.addView(View(this).apply {
-            setBackgroundColor(if (profileExact) Color.rgb(8, 24, 45)
-                else Color.rgb(7, 22, 42))
+            setBackgroundColor(Color.rgb(8, 20, 44))
             layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                dp(if (profileExact) 92 else 96),
-                Gravity.BOTTOM)
+                FrameLayout.LayoutParams.MATCH_PARENT, dp(116), Gravity.BOTTOM)
         })
         root.addView(nav)
     }
@@ -3532,6 +3484,58 @@ class MainActivity : Activity(), ConnectChecker {
      *  din ke saved clips khulte hain, clip tap karne par play.
      *  Clips wahi jo "Save video" se Movies/CRICCAST me save hue;
      *  koi clip na ho to saaf likha aayega, fake folder nahi. */
+    /** v7.4: har live history me judta hai, purana link bhi
+     *  pehle number par wapas dikhta hai — update me history
+     *  gayab nahi hogi, data prefs me hi rehta hai. */
+    private fun recordBroadcastHistory(title: String, link: String) {
+        if (link.isBlank()) return
+        val date = java.text.SimpleDateFormat("d MMM yyyy, h:mm a", Locale.US)
+            .format(java.util.Date())
+        val entry = "$date\t${title.ifBlank { "Live Cricket Match" }}\t$link"
+        val old = (prefs().getString("yt_history", "") ?: "")
+            .lines().filter { it.isNotBlank() && !it.endsWith("\t$link") }
+        prefs().edit()
+            .putString("yt_history", (listOf(entry) + old).take(50)
+                .joinToString("\n"))
+            .putString("yt_prev_link", link).apply()
+    }
+
+    private fun broadcastHistoryEntries(): List<Triple<String, String, String>> {
+        val entries = (prefs().getString("yt_history", "") ?: "")
+            .lines().filter { it.isNotBlank() }.mapNotNull { line ->
+                val f = line.split("\t")
+                if (f.size >= 3) Triple(f[0], f[1], f[2]) else null
+            }.toMutableList()
+        val prev = prefs().getString("yt_prev_link", "") ?: ""
+        if (prev.isNotBlank() && entries.none { it.third == prev })
+            entries.add(Triple("", "Previous live", prev))
+        return entries
+    }
+
+    private fun showBroadcastHistory() {
+        val entries = broadcastHistoryEntries()
+        if (entries.isEmpty()) {
+            AlertDialog.Builder(this, R.style.Theme_CricCast_Dialog)
+                .setTitle("Broadcast History")
+                .setMessage("No broadcast history yet.")
+                .setPositiveButton("OK", null).show()
+            return
+        }
+        val labels = entries.map {
+            if (it.first.isNotBlank()) "${it.second}\n${it.first}"
+            else it.second
+        }.toTypedArray()
+        AlertDialog.Builder(this, R.style.Theme_CricCast_Dialog)
+            .setTitle("Broadcast History")
+            .setItems(labels) { _, i ->
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW,
+                        android.net.Uri.parse(entries[i].third)))
+                } catch (_: Exception) { toast("Link failed") }
+            }
+            .setNegativeButton("Close", null).show()
+    }
+
     private fun buildHighlightsUi() {
         highlightsOpen = true
         profileOpen = false
@@ -3588,11 +3592,62 @@ class MainActivity : Activity(), ConnectChecker {
         })
         content.addView(header)
 
-        val dir = File(getExternalFilesDir(Environment.DIRECTORY_MOVIES),
-            "CRICCAST")
-        val clips = (dir.listFiles { f ->
-            f.isFile && f.extension.equals("mp4", true) && f.length() > 0
-        }?.toList() ?: emptyList()).sortedByDescending { it.lastModified() }
+        // v7.4 (Askar: update ke baad History/Highlights dikhai
+        // nahi de rahi): sirf ek folder nahi — app ke saare
+        // purane folder (Movies/DCIM/Downloads ke andar CRICCAST,
+        // sub-folder samet) aur gallery (MediaStore) me pade
+        // CRICCAST video bhi. Data delete nahi hota, bas pehle
+        // list ek hi jagah dekhti thi isliye khali lagti thi.
+        val clipDirs = listOfNotNull(
+            getExternalFilesDir(Environment.DIRECTORY_MOVIES),
+            getExternalFilesDir(Environment.DIRECTORY_DCIM),
+            getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS),
+            getExternalFilesDir(null), filesDir, cacheDir
+        ).map { File(it, "CRICCAST") } +
+            listOfNotNull(getExternalFilesDir(Environment.DIRECTORY_MOVIES))
+        val fileClips = clipDirs.distinctBy { it.absolutePath }
+            .flatMap { d ->
+                if (!d.isDirectory) emptyList()
+                else d.walkTopDown().maxDepth(3)
+                    .filter { it.isFile && it.length() > 0 &&
+                        it.extension.lowercase(Locale.ROOT) in
+                        listOf("mp4", "mov", "mkv", "webm") }
+                    .map { ClipItem(it.name, it.lastModified(),
+                        it.length(), file = it) }.toList()
+            }
+        val galleryClips = mutableListOf<ClipItem>()
+        try {
+            val cols = arrayOf(MediaStore.Video.Media._ID,
+                MediaStore.Video.Media.DISPLAY_NAME,
+                MediaStore.Video.Media.DATE_MODIFIED,
+                MediaStore.Video.Media.SIZE,
+                MediaStore.Video.Media.RELATIVE_PATH)
+            contentResolver.query(
+                MediaStore.Video.Media.EXTERNAL_CONTENT_URI, cols,
+                null, null,
+                MediaStore.Video.Media.DATE_MODIFIED + " DESC")?.use { cur ->
+                val idI = cur.getColumnIndexOrThrow(cols[0])
+                val nameI = cur.getColumnIndexOrThrow(cols[1])
+                val dateI = cur.getColumnIndexOrThrow(cols[2])
+                val sizeI = cur.getColumnIndexOrThrow(cols[3])
+                val pathI = cur.getColumnIndexOrThrow(cols[4])
+                while (cur.moveToNext()) {
+                    val name = cur.getString(nameI) ?: continue
+                    val path = cur.getString(pathI) ?: ""
+                    if (!path.contains("CRICCAST", true) &&
+                        !name.startsWith("criccast_", true)) continue
+                    val uri = android.content.ContentUris.withAppendedId(
+                        MediaStore.Video.Media.EXTERNAL_CONTENT_URI,
+                        cur.getLong(idI))
+                    galleryClips += ClipItem(name,
+                        cur.getLong(dateI) * 1000L, cur.getLong(sizeI),
+                        uri = uri)
+                }
+            }
+        } catch (_: Exception) { /* gallery na mile to file wale hi */ }
+        val clips = (fileClips + galleryClips)
+            .distinctBy { it.name.lowercase(Locale.ROOT) }
+            .sortedByDescending { it.modifiedMs }
         if (clips.isEmpty()) {
             content.addView(TextView(this).apply {
                 text = "No highlights yet"
@@ -3602,7 +3657,7 @@ class MainActivity : Activity(), ConnectChecker {
             })
         } else {
             val dayFmt = java.text.SimpleDateFormat("d MMM yyyy", Locale.US)
-            val byDay = clips.groupBy { dayFmt.format(java.util.Date(it.lastModified())) }
+            val byDay = clips.groupBy { dayFmt.format(java.util.Date(it.modifiedMs)) }
             byDay.forEach { (day, dayClips) ->
                 val card = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
@@ -3677,8 +3732,8 @@ class MainActivity : Activity(), ConnectChecker {
                 dayClips.forEach { clip ->
                     clipBox.addView(TextView(this).apply {
                         text = "▶  ${clip.name}  ·  " +
-                            timeFmt.format(java.util.Date(clip.lastModified())) +
-                            "  ·  ${clip.length() / (1024 * 1024)} MB"
+                            timeFmt.format(java.util.Date(clip.modifiedMs)) +
+                            "  ·  ${clip.sizeBytes / (1024 * 1024)} MB"
                         textSize = 15f; setTextColor(Color.WHITE)
                         typeface = fontRegular
                         background = GradientDrawable().apply {
@@ -3713,10 +3768,12 @@ class MainActivity : Activity(), ConnectChecker {
         addBottomNav(root, "Gallery") { buildHomeUi() }
     }
 
-    private fun playHighlightClip(clip: File) {
+    private fun playHighlightClip(clip: ClipItem) {
         try {
+            val uri = clip.uri ?: clip.file?.let {
+                UpdateFileProvider.uriFor(it) } ?: return
             startActivity(Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(UpdateFileProvider.uriFor(clip), "video/mp4")
+                setDataAndType(uri, "video/mp4")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             })
         } catch (_: Exception) { toast("Clip failed") }
@@ -3937,10 +3994,7 @@ class MainActivity : Activity(), ConnectChecker {
         val menu = card().apply { setPadding(0, 0, 0, 0) }
         val rows = listOf(
             Triple(R.drawable.ic_profile_play, "Broadcast History") {
-                val link = prefs().getString("yt_prev_link", "") ?: ""
-                info("Broadcast History",
-                    if (link.isNotBlank()) "Previous live:\n$link"
-                    else "No broadcast history yet.")
+                showBroadcastHistory()
             },
             Triple(R.drawable.ic_profile_star, "Highlights") { buildHighlightsUi() },
             Triple(R.drawable.ic_profile_grid, "Features") {
@@ -4114,7 +4168,6 @@ class MainActivity : Activity(), ConnectChecker {
         // overlay strip ke saath double dikhti thi (Askar
         // screenshot), isliye hata di. Strip ab sirf GL overlay
         // se, preview + stream dono me ek hi.
-        liveStripView = null
         statusText = TextView(this).apply {
             // v6.4: Camera Studio ke neeche chhoti PREVIEW/LIVE timer line
             // v6.10: live timer bada aur saaf — kitni der live hui
@@ -4188,13 +4241,11 @@ class MainActivity : Activity(), ConnectChecker {
         if (chConnected) forceChRefreshNow()
         updatePipParams()
         replayHandler.postDelayed({ startReplayBuffer() }, 1800)
-        if (setBluetoothMic) applyBluetoothMic(true)
         // If already landscape (no config change coming), surface callback
         // still fires and starts the stream via pendingStart.
     }
 
     private fun exitLiveToHome() {
-        stopCommentPolling()
         countdownRunning = false
         countdownHandler.removeCallbacksAndMessages(null)
         countdownText?.visibility = View.GONE
@@ -4202,7 +4253,6 @@ class MainActivity : Activity(), ConnectChecker {
         endReplayPlayback()
         stopReplayBuffer()
         stopRecordingIfAny()
-        if (setBluetoothMic) applyBluetoothMic(false)
         if (::camera.isInitialized) {
             if (camera.isStreaming) camera.stopStream()
             camera.stopPreview()
@@ -4299,15 +4349,8 @@ class MainActivity : Activity(), ConnectChecker {
             }
         }
         topBar.addView(backBtn)
-        topBar.addView(ImageView(this).apply {
-            // File ke andar wali logo photo byte-to-byte (120x44)
-            setImageResource(R.drawable.live_logo)
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            adjustViewBounds = true
-            contentDescription = "CricCast Live Studio"
-            layoutParams = LinearLayout.LayoutParams(dp(120), dp(44))
-                .apply { marginStart = dp(8) }
-        })
+        // v8.1 (Askar): live screen upar Cric Cast logo hata diya;
+        // logo ab strip par hai.
         // File jaisa PREVIEW chip: upar peela ● PREVIEW (12),
         // neeche detail line (11, #c5d3e6) — FPS/kbps/Net/battery
         // asal number, sample wala 27% nahi.
@@ -4342,13 +4385,18 @@ class MainActivity : Activity(), ConnectChecker {
                 .apply { topMargin = dp(2) }
         }
         studioCol.addView(detailPillRef)
+        // v8.4: Live indicator Off = FPS/kbps/Net/battery
+        // wala poora box gayab, On = wapas. Setting save hai.
+        liveIndicatorBoxRef = studioCol
+        studioCol.visibility =
+            if (setLiveIndicator && !fullscreenControls)
+                View.VISIBLE else View.GONE
         topBar.addView(studioCol)
         topBar.addView(View(this).apply {
             layoutParams = LinearLayout.LayoutParams(0, dp(1), 1f)
         })
         // v7.0 file: battery detail line ke andar hai, alag pill
         // nahi. Upar right me Flip, Mic, SHARE, GO LIVE file order me.
-        batteryPillRef = null
         val flipBtn = topPill("Flip", navyBg, Color.WHITE, 13f, 76).apply {
             setCompoundDrawablesWithIntrinsicBounds(
                 R.drawable.ic_qc_flip, 0, 0, 0)
@@ -4484,9 +4532,8 @@ class MainActivity : Activity(), ConnectChecker {
         leftCol.addView(tbBtn("T") {
             showScorecard = !showScorecard
             val token = ++scorecardToken
-            refreshOverlay()
-            toast(if (showScorecard) "Scoreboard 4 sec" else "Scoreboard OFF")
-            if (showScorecard) tickerHandler.postDelayed({
+            refreshOverlay() // v7.4: toast scoreboard par chipakta tha, hata diya
+            if (showScorecard) stripHandler.postDelayed({
                 if (token == scorecardToken && showScorecard) {
                     showScorecard = false; refreshOverlay()
                 }
@@ -4497,7 +4544,6 @@ class MainActivity : Activity(), ConnectChecker {
             val visible = now < (autoCardUntil["batsman"] ?: 0L)
             if (visible) {
                 autoCardUntil["batsman"] = 0L
-                toast("Batsman card OFF")
             } else {
                 // v6.49: B par SIRF batsman card. Us pal auto bowler
                 // card dikh raha ho to woh bhi hat jayega; auto card
@@ -4505,8 +4551,7 @@ class MainActivity : Activity(), ConnectChecker {
                 autoCardUntil["bowler"] = 0L
                 autoCardUntil["return"] = 0L
                 autoCardUntil["batsman"] = now + 4_000
-                tickerHandler.postDelayed({ refreshOverlay() }, 4_200)
-                toast("Batsman card 4 sec")
+                stripHandler.postDelayed({ refreshOverlay() }, 4_200)
             }
             refreshOverlay()
         })
@@ -4594,26 +4639,7 @@ class MainActivity : Activity(), ConnectChecker {
         // v7.0 file: right side upar se 144 par REPLAY/BALL
         place(rightCol, Gravity.TOP or Gravity.END, 0, 144, 16, 0)
 
-        // v6.20: comment right side, Replay/Ball ke upar se upar
-        // jayein — sirf 3 dikhenge (addCommentBubble purana hatata hai)
-        val commentCol = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.END
-            visibility = if (commentsOn) View.VISIBLE else View.GONE
-        }
-        commentColRef = commentCol
-        commentCol.layoutParams = FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.WRAP_CONTENT,
-            FrameLayout.LayoutParams.WRAP_CONTENT
-        ).apply {
-            gravity = Gravity.END or Gravity.BOTTOM
-            setMargins(0, 0, dp(10), dp(215))
-        }
-        frame.addView(commentCol)
 
-        // v6.29: alag upar wala LIVE button hata — replay ke
-        // samay wahi REPLAY button laal LIVE banta hai.
-        replayLiveBtn = null
         // v6.11: live shuru hone par bada 3-2-1 countdown, beech me
         countdownText = TextView(this).apply {
             textSize = 120f; setTextColor(Color.WHITE); typeface = fontBold
@@ -4679,6 +4705,7 @@ class MainActivity : Activity(), ConnectChecker {
 
     private fun goLiveNow() {
         if (isLiveSessionActive()) { updateLiveTopButtons(); return }
+        if (!requireYouTubeForGoLive(fromLive = true)) return
         // v6.10: preview ke GO LIVE par title sheet; START LIVE par
         // YouTube broadcast (connected ho to) ya manual key live.
         showLiveSetupSheet {
@@ -4886,60 +4913,67 @@ class MainActivity : Activity(), ConnectChecker {
 
 
     /**
-     * v6.97 (Askar file strip_design_page_3_8bl8.html): Strip
-     * Design page file jaisa exact — bg #070d1c, upar gol back
-     * button + "Strip Design" + "5 designs", neeche card
-     * grid (card #111c33, radius 16, chuni hui par peeli
-     * #ffc61a kinari, baaki #223252), card me asal strip ka
-     * preview, naam aur gol button (chuni: "✓ Selected" peeli
-     * kinari wala, baaki peela "Use strip"). Naam file wale
-     * hi: CricCast Default, Final Score, Purple, Black-Red,
-     * Green (v7.2 panchvi) — design number (15, 9, 16, 17, 18),
-     * chunav save hota hai aur wahi strip live me lagti hai.
-     * File ke sample naam/score (UMRANI 11, 68/6) live me nahi
-     * jate; preview me asal strip render hota hai.
+     * v7.8 (Askar file strip-design_12_bur4.html, asset me
+     * byte-to-byte): Strip Design page file jaisa exact —
+     * bg #070d1d padding 16, upar gol back 40 (#141d36) +
+     * "Strip Design" 22 + "5 designs" #afb8d0, neeche hamesha
+     * 2-2 card grid gap 12 (akeli aakhri strip aadhi jagah
+     * me), card #111b33, kinari 2 #24345a, chuni hui par
+     * peeli #ffc61a kinari, radius 16, padding 18/8. Card me
+     * sirf strip preview hai — naam/button file me nahi hai.
+     * Preview asal strip ka hai: match juda ho to asal live
+     * score, na ho to khali saaf strip; file ka sample score
+     * (UMRANI 11, 68/6) app me nahi jata. Card dabate hi
+     * wahi strip lagti hai aur chunav save ho jata hai.
+     * Kul 5 strip: CricCast Default, Final Score, Purple,
+     * Black-Red, Green (design 15, 9, 16, 17, 18).
      */
     private fun showStripDesignPanel() {
-        val pageBg = Color.rgb(7, 13, 28)        // #070d1c
-        val cardBg = Color.rgb(17, 28, 51)       // #111c33
-        val cardBorder = Color.rgb(34, 50, 82)   // #223252
+        val pageBg = Color.rgb(7, 13, 29)        // #070d1d
+        val backBg = Color.rgb(20, 29, 54)       // #141d36
+        val cardBg = Color.rgb(17, 27, 51)       // #111b33
+        val cardBorder = Color.rgb(36, 52, 90)   // #24345a
         val accent = Color.rgb(255, 198, 26)     // #ffc61a
-        val subText = Color.rgb(174, 187, 214)   // #aebbd6
+        val countText = Color.rgb(175, 184, 208) // #afb8d0
         val pageNames = listOf(
             "CricCast Default", "Final Score", "Purple", "Black-Red", "Green")
-        val previewBorders = listOf(
-            Color.rgb(59, 81, 144),    // #3b5190
-            Color.rgb(43, 124, 255),   // #2b7cff
-            Color.rgb(180, 92, 255),   // #b45cff
-            Color.rgb(255, 69, 80),    // #ff4550
-            Color.rgb(198, 242, 78))   // #c6f24e green strip
+        // Asal score ho to wahi, warna khali saaf strip
+        val previewState = if (state.scoreStarted) state else ScoreState()
+        // File me strip ki unchai card ki chaudi ka 9% (9cqw)
+        val screenWdp = resources.displayMetrics.widthPixels /
+            resources.displayMetrics.density
+        val cardWdp = (screenWdp - 32f - 12f) / 2f
+        val stripHdp = (cardWdp * 0.09f).toInt().coerceAtLeast(24)
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(pageBg)
-            setPadding(dp(24), dp(16), dp(24), dp(16))
+            setPadding(dp(16), dp(16), dp(16), dp(16))
         }
         val dialog = AlertDialog.Builder(this, R.style.Theme_CricCast_Dialog)
             .setView(root).create()
 
-        // Upar wali line: back, Strip Design, 4 designs
         val header = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(16) }
         }
         header.addView(TextView(this).apply {
-            text = "‹"; textSize = 22f; setTextColor(Color.WHITE)
+            text = "‹"; textSize = 24f; setTextColor(Color.WHITE)
             gravity = Gravity.CENTER; includeFontPadding = false
             background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL; setColor(cardBg)
+                shape = GradientDrawable.OVAL; setColor(backBg)
             }
-            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44))
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
             isClickable = true; isFocusable = true
             contentDescription = "Back"
             setOnClickListener { dialog.dismiss() }
         })
         header.addView(TextView(this).apply {
-            text = "Strip Design"; textSize = 24f
+            text = "Strip Design"; textSize = 22f
             setTextColor(Color.WHITE); typeface = fontBold
             includeFontPadding = false
             layoutParams = LinearLayout.LayoutParams(
@@ -4947,24 +4981,24 @@ class MainActivity : Activity(), ConnectChecker {
             ).apply { marginStart = dp(12) }
         })
         header.addView(TextView(this).apply {
-            text = "5 designs"; textSize = 14f
-            setTextColor(subText); typeface = fontMedium
+            text = StripRenderer.STRIP_DESIGN_ORDER.size.toString() + " designs"
+            textSize = 16f; setTextColor(countText)
             includeFontPadding = false
         })
         root.addView(header)
 
-        // 2x2 card grid, file jaisa gap 12
         val grid = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
-            ).apply { topMargin = dp(12) }
         }
+        // v7.9: card dabane par page band nahi hoga — strip wahi
+        // lagegi, peeli kinari nayi chuni strip par aa jayegi.
+        val designCards = mutableMapOf<Int, LinearLayout>()
         StripRenderer.STRIP_DESIGN_ORDER.chunked(2).forEachIndexed { rowIdx, rowDesigns ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { if (rowIdx > 0) topMargin = dp(12) }
             }
             rowDesigns.forEachIndexed { colIdx, i ->
@@ -4976,71 +5010,51 @@ class MainActivity : Activity(), ConnectChecker {
                         setColor(cardBg); cornerRadius = dp(16).toFloat()
                         setStroke(dp(2), if (chosen) accent else cardBorder)
                     }
-                    setPadding(dp(12), dp(12), dp(12), dp(12))
+                    setPadding(dp(8), dp(18), dp(8), dp(18))
                     layoutParams = LinearLayout.LayoutParams(0,
-                        LinearLayout.LayoutParams.MATCH_PARENT, 1f
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f
                     ).apply { if (colIdx > 0) marginStart = dp(12) }
                     isClickable = true; isFocusable = true
-                    setOnClickListener { pickStripDesign(i); dialog.dismiss() }
+                    contentDescription = pageNames[pos] +
+                        if (chosen) " selected" else ""
+                    setOnClickListener {
+                        pickStripDesign(i)
+                        designCards.forEach { (d, c) ->
+                            val sel = d == stripDesign
+                            c.background = GradientDrawable().apply {
+                                setColor(cardBg)
+                                cornerRadius = dp(16).toFloat()
+                                setStroke(dp(2),
+                                    if (sel) accent else cardBorder)
+                            }
+                        }
+                    }
                 }
-                // Asal strip preview, file jaisi 40dp unchi patti
                 card.addView(ImageView(this).apply {
-                    setImageBitmap(StripRenderer.renderStripPreview(i))
+                    setImageBitmap(
+                        StripRenderer.renderStripDesignPreview(i, previewState))
                     scaleType = ImageView.ScaleType.FIT_CENTER
-                    background = GradientDrawable().apply {
-                        setColor(Color.TRANSPARENT)
-                        cornerRadius = dp(8).toFloat()
-                        setStroke(dp(2), previewBorders[pos])
-                    }
-                    clipToOutline = true
                     layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, dp(40))
+                        LinearLayout.LayoutParams.MATCH_PARENT, dp(stripHdp))
                 })
-                val spacer = android.view.View(this).apply {
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
-                }
-                card.addView(spacer)
-                val bottom = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                }
-                bottom.addView(TextView(this).apply {
-                    text = pageNames[pos]; textSize = 17f
-                    setTextColor(Color.WHITE); typeface = fontBold
-                    includeFontPadding = false
-                    layoutParams = LinearLayout.LayoutParams(
-                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-                })
-                bottom.addView(TextView(this).apply {
-                    text = if (chosen) "✓ Selected" else "Use strip"
-                    textSize = 13f; typeface = fontBold
-                    gravity = Gravity.CENTER; includeFontPadding = false
-                    if (chosen) {
-                        setTextColor(accent)
-                        background = GradientDrawable().apply {
-                            setColor(Color.TRANSPARENT)
-                            cornerRadius = dp(22).toFloat()
-                            setStroke(dp(2), accent)
-                        }
-                    } else {
-                        setTextColor(Color.rgb(17, 17, 17))
-                        background = GradientDrawable().apply {
-                            setColor(accent); cornerRadius = dp(22).toFloat()
-                        }
-                    }
-                    setPadding(dp(16), 0, dp(16), 0)
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT, dp(44))
-                    isClickable = true; isFocusable = true
-                    setOnClickListener { pickStripDesign(i); dialog.dismiss() }
-                })
-                card.addView(bottom)
+                designCards[i] = card
                 row.addView(card)
+            }
+            // Akeli aakhri strip aadhi jagah mein rahegi (file jaisa)
+            if (rowDesigns.size == 1) {
+                row.addView(android.view.View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                    ).apply { marginStart = dp(12) }
+                })
             }
             grid.addView(row)
         }
-        root.addView(grid)
+        root.addView(ScrollView(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+            addView(grid)
+        })
         dialog.show()
         dialog.window?.setBackgroundDrawable(
             android.graphics.drawable.ColorDrawable(pageBg))
@@ -5170,76 +5184,6 @@ class MainActivity : Activity(), ConnectChecker {
      * OUT name/runs/balls and BOWLER RETURN overs/runs/wkts/econ come from
      * the live score automatically.
      */
-    private fun showCardDataDialog() {
-        val (dialog, layout) = settingsPanel("✎ Player Card Data")
-        layout.addView(label(
-            "Blank = \"-\" on card.", 12f, muted, bold = false))
-        val fields = mutableListOf<Pair<EditText, (String) -> Unit>>()
-        fun field(hint: String, value: String, set: (String) -> Unit) {
-            val e = input(hint, value)
-            fields += e to set
-            layout.addView(e)
-        }
-        layout.addView(label("🏏 NEW BATSMAN — Career", 14f, yellow))
-        field("MAT (matches)", batterCareer.matches) { batterCareer.matches = it }
-        field("INNS (innings)", batterCareer.innings) { batterCareer.innings = it }
-        field("RUNS", batterCareer.runs) { batterCareer.runs = it }
-        field("AVG", batterCareer.average) { batterCareer.average = it }
-        field("SR", batterCareer.strikeRate) { batterCareer.strikeRate = it }
-        field("50s", batterCareer.fifties) { batterCareer.fifties = it }
-        field("100s", batterCareer.hundreds) { batterCareer.hundreds = it }
-        layout.addView(label("✖ OUT card", 14f, yellow))
-        field("Out batter name", outBatter.name) { outBatter.name = it }
-        field("Dismissal (c Singh b Meena)", outBatter.dismissal) { outBatter.dismissal = it }
-        field("RUNS", outBatter.runs) { outBatter.runs = it }
-        field("BALLS", outBatter.balls) { outBatter.balls = it }
-        field("4s", outBatter.fours) { outBatter.fours = it }
-        field("6s", outBatter.sixes) { outBatter.sixes = it }
-        layout.addView(label("🎯 NEW BOWLER — Career", 14f, yellow))
-        field("MAT (matches)", career.matches) { career.matches = it }
-        field("WKTS", career.wickets) { career.wickets = it }
-        field("AVG", career.average) { career.average = it }
-        field("ECON", career.economy) { career.economy = it }
-        field("BEST (4/12)", career.best) { career.best = it }
-        layout.addView(label("↩ BOWLER RETURN", 14f, yellow))
-        field("MDNS (maidens)", bowlerMaidens) { bowlerMaidens = it }
-        layout.addView(label("📋 SCORECARD", 14f, yellow))
-        layout.addView(label(
-            "Batter: Name,Status,R,B,4s,6s  •  Bowler: Name,OV,M,R,W",
-            12f, muted, bold = false))
-        fun multi(hint: String, value: String): EditText {
-            val e = input(hint, value)
-            e.setSingleLine(false); e.minLines = 3; e.gravity = Gravity.TOP
-            layout.addView(e)
-            return e
-        }
-        val batText = multi("Batters — ek line: Dev Joshi,Caught,9,7,1,0",
-            manualScorecard.batters.joinToString("\n") {
-                listOf(it.name, it.status, it.runs, it.balls, it.fours, it.sixes).joinToString(",")
-            })
-        val bowlText = multi("Bowlers — ek line: Rohan Kale,2.0,0,23,0",
-            manualScorecard.bowlers.joinToString("\n") {
-                listOf(it.name, it.overs, it.maidens, it.runs, it.wickets).joinToString(",")
-            })
-        val fallText = multi("Fall of wickets — ek line: Dev Joshi,16/1,1.4",
-            manualScorecard.fallOfWickets.joinToString("\n") {
-                listOf(it.name, it.score, it.over).joinToString(",")
-            })
-        field("Extras detail (4 wides)", manualScorecard.extrasDetail) {
-            manualScorecard.extrasDetail = it
-        }
-        layout.addView(actionButton("✔ SAVE", yellow).apply {
-            setOnClickListener {
-                fields.forEach { (e, set) -> set(e.text.toString().trim()) }
-                parseScorecardText(batText.text.toString(),
-                    bowlText.text.toString(), fallText.text.toString())
-                dialog.dismiss()
-                refreshOverlay()
-                toast("Saved")
-            }
-        })
-        dialog.show()
-    }
 
     /** CricCast Studio panel (v4.5, Askar ki bheji photo jaisa setup):
      *  title + X, pill rows, 3x2 bade button grid, Live section. */
@@ -5414,23 +5358,63 @@ class MainActivity : Activity(), ConnectChecker {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT)
         }
+        val scoreWrap = FrameLayout(this).apply {
+            layoutParams = LinearLayout.LayoutParams(0, dp(64), 1.9f)
+                .apply { marginEnd = dp(8) }
+        }
         val scoreLinkInput = input("https://chshare.link/scorecard/…",
             prefs().getString("cricheroes", "") ?: "").apply {
             textSize = 14f
             background = rounded(Color.rgb(20, 54, 94),
-                Color.rgb(107, 106, 69), 12)
-            setPadding(dp(12), 0, dp(12), 0)
-            layoutParams = LinearLayout.LayoutParams(0, dp(54), 1f)
-                .apply { marginEnd = dp(8) }
+                Color.rgb(122, 116, 62), 18)
+            setPadding(dp(14), 0, dp(46), 0)
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT)
         }
-        linkRow.addView(scoreLinkInput)
+        scoreWrap.addView(scoreLinkInput)
+        scoreWrap.addView(Button(this).apply {
+            text = "✕"; textSize = 15f; typeface = fontBold
+            setTextColor(Color.WHITE); isAllCaps = false
+            includeFontPadding = false
+            minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
+            background = rounded(Color.rgb(52, 84, 122), null, 18)
+            setPadding(0, 0, 0, 0)
+            layoutParams = FrameLayout.LayoutParams(dp(36), dp(36),
+                Gravity.END or Gravity.CENTER_VERTICAL).apply {
+                marginEnd = dp(8) }
+            setOnClickListener {
+                scoreLinkInput.setText("")
+                prefs().edit().putString("cricheroes", "").apply()
+                if (::chInput.isInitialized) chInput.setText("")
+            }
+        })
+        linkRow.addView(scoreWrap)
+        linkRow.addView(Button(this).apply {
+            text = "PASTE"; textSize = 15f; typeface = fontBold
+            setTextColor(panelYellow); isAllCaps = false
+            includeFontPadding = false
+            minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
+            background = rounded(Color.rgb(7, 22, 44), panelYellow, 18)
+            setPadding(0, 0, 0, 0)
+            layoutParams = LinearLayout.LayoutParams(0, dp(64), 1f)
+                .apply { marginEnd = dp(8) }
+            setOnClickListener {
+                val cm = getSystemService(Context.CLIPBOARD_SERVICE)
+                    as ClipboardManager
+                val clip = cm.primaryClip?.getItemAt(0)?.text
+                    ?.toString()?.trim() ?: ""
+                if (clip.isBlank()) toast("Copy match link first")
+                else scoreLinkInput.setText(clip)
+            }
+        })
         linkRow.addView(Button(this).apply {
             text = "CONNECT"; textSize = 15f; typeface = fontBold
             setTextColor(navy); isAllCaps = false
             includeFontPadding = false
             minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
-            background = rounded(panelYellow, null, 12)
-            layoutParams = LinearLayout.LayoutParams(dp(122), dp(54))
+            background = rounded(panelYellow, null, 18)
+            layoutParams = LinearLayout.LayoutParams(0, dp(64), 1.25f)
             setOnClickListener {
                 val link = scoreLinkInput.text.toString().trim()
                 if (link.isBlank()) {
@@ -5556,30 +5540,34 @@ class MainActivity : Activity(), ConnectChecker {
                     val child = bar.getChildAt(i)
                     child.visibility = when {
                         fullscreenControls -> View.INVISIBLE
+                        child === liveIndicatorBoxRef && !setLiveIndicator ->
+                            View.GONE
+                        child === shareLiveButton && !isLiveSessionActive() ->
+                            View.GONE
                         else -> View.VISIBLE
                     }
                 }
             }
             if (::statusText.isInitialized) {
                 statusText.visibility =
-                    if (!fullscreenControls &&
-                        (liveStartedAt > 0 || setLiveIndicator))
+                    if (!fullscreenControls && setLiveIndicator)
                         View.VISIBLE else View.GONE
             }
             toast(if (fullscreenControls)
                 "Full screen — tap Quick to exit" else "Controls back")
             dialog.dismiss()
         }
-        lateinit var commentUpdate: (Boolean) -> Unit
-        commentUpdate = gridItem(row2, R.drawable.ic_qc_comment, "Comments",
-            if (commentsOn) "On" else "Off", commentsOn) {
-            commentsOn = !commentsOn
-            prefs().edit().putBoolean("comments_on", commentsOn).apply()
-            commentColRef?.visibility =
-                if (commentsOn) View.VISIBLE else View.GONE
-            if (!commentsOn) commentColRef?.removeAllViews()
-            commentUpdate(commentsOn)
-            toast(if (commentsOn) "Comments ON" else "Comments hidden")
+        // v8.5 (Askar): Comments button hata, uski jagah
+        // Monetization asal on/off (wahi setting jo live
+        // banate time YouTube par lagti hai).
+        lateinit var monetUpdate: (Boolean) -> Unit
+        val monetOn = prefs().getBoolean("monetization", false)
+        monetUpdate = gridItem(row2, R.drawable.ic_qc_monetization,
+            "Monetization", if (monetOn) "On" else "Off", monetOn) {
+            val on = !prefs().getBoolean("monetization", false)
+            prefs().edit().putBoolean("monetization", on).apply()
+            monetUpdate(on)
+            toast(if (on) "Monetization ON" else "Monetization OFF")
         }
         lateinit var camUpdate: (Boolean) -> Unit
         camUpdate = gridItem(row2, R.drawable.ic_nav_camera, "Camera",
@@ -5589,41 +5577,11 @@ class MainActivity : Activity(), ConnectChecker {
         }
         layout.addView(row2)
 
-        // ---- Flip Camera (file: h48, #132a4a, kinari #3a5a85) ----
-        layout.addView(LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            background = rounded(Color.rgb(19, 42, 74),
-                Color.rgb(58, 90, 133), 12)
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(48)
-            ).apply { topMargin = dp(2); bottomMargin = dp(10) }
-            isClickable = true
-            setOnClickListener { switchCameraNow() }
-            addView(ImageView(this@MainActivity).apply {
-                setImageResource(R.drawable.ic_qc_flip)
-                setColorFilter(Color.WHITE)
-                contentDescription = "Flip Camera"
-                layoutParams = LinearLayout.LayoutParams(dp(22), dp(22))
-                    .apply { marginEnd = dp(10) }
-            })
-            addView(TextView(this@MainActivity).apply {
-                text = "Flip Camera"; setTextColor(Color.WHITE)
-                textSize = 15f
-                typeface = Typeface.create("sans-serif-medium",
-                    Typeface.NORMAL)
-            })
-        })
-
-        // ---- Web Link / Auto Review (file toggle rows) ----
+                // ---- Web Link / Auto Review (file toggle rows) ----
         toggleRow("Web Link", webOverlayOn,
             onTap = { showWebOverlayPanel() }) {}
         switchRow("Auto Review", prefs().getBoolean("auto_review", true)) { on ->
             prefs().edit().putBoolean("auto_review", on).apply()
-        }
-        // File me nahi tha, purana function rakha hai:
-        switchRow("Monetization", prefs().getBoolean("monetization", false)) { on ->
-            prefs().edit().putBoolean("monetization", on).apply()
         }
         // v6.53 (Askar): Camera Filter menu me niche
         section("Camera Filter")
@@ -5691,19 +5649,11 @@ class MainActivity : Activity(), ConnectChecker {
                   else "Video save OFF")
             saveVidPill.text = if (setSaveVideo) "On" else "Off"
         }
-        navRow("Remote control connection") {
-            showRemoteControlPanel()
-        }
-        divider()
+                divider()
 
         // ---- Camera ----
         section("Camera")
-        switchRow("Flip front-facing camera", setFlipFront) { on ->
-            setFlipFront = on; saveCameraSettings(); applyCameraSettings()
-            if (on && ::camera.isInitialized && !camera.isFrontCamera())
-                toast("Flip on front camera")
-        }
-        switchRow("Stabilization", setStabilization) { on ->
+                switchRow("Stabilization", setStabilization) { on ->
             setStabilization = on; saveCameraSettings()
             var ok = true
             if (::camera.isInitialized && on) {
@@ -5768,31 +5718,7 @@ class MainActivity : Activity(), ConnectChecker {
         }
         divider()
 
-        // ---- Audio ----
-        section("Audio")
-        lateinit var btPill: TextView
-        btPill = pillRow("Use Bluetooth microphone",
-            if (setBluetoothMic) "ON" else "OFF") {
-            val on = !setBluetoothMic
-            if (on && Build.VERSION.SDK_INT >= 31 &&
-                checkSelfPermission("android.permission.BLUETOOTH_CONNECT") !=
-                PackageManager.PERMISSION_GRANTED
-            ) {
-                requestPermissions(
-                    arrayOf("android.permission.BLUETOOTH_CONNECT"), 103)
-                toast("Allow Bluetooth first")
-                return@pillRow
-            }
-            setBluetoothMic = on; saveCameraSettings()
-            val ok = applyBluetoothMic(on)
-            toast(when {
-                on && ok -> "Bluetooth mic ON 🎧"
-                on -> "Bluetooth headset not found"
-                else -> "Bluetooth mic OFF"
-            })
-            btPill.text = if (setBluetoothMic) "ON" else "OFF"
-        }
-        dialog.show()
+                dialog.show()
         // Panel baayein taraf, screen se bahar nahi (photo jaisa).
         try {
             val w = resources.displayMetrics.widthPixels
@@ -5980,16 +5906,6 @@ class MainActivity : Activity(), ConnectChecker {
         toast("Web page OFF")
     }
 
-    private fun showRemoteControlPanel() {
-        val (dialog, layout) = settingsPanel("🎮 Remote control connection")
-        layout.addView(label(
-            "Coming soon.",
-            15f, Color.WHITE, bold = false))
-        layout.addView(actionButton("OK", yellow).apply {
-            setOnClickListener { dialog.dismiss() }
-        })
-        dialog.show()
-    }
 
 
     private fun showChromaPanel() {
@@ -6041,9 +5957,9 @@ class MainActivity : Activity(), ConnectChecker {
     // ---------- CricHeroes auto-score ----------
     private fun connectCricHeroes(pastedOverride: String? = null) {
         if (chConnecting) return
+        // v8.4: home link box gaya; saved/Studio link hi source hai.
         val pasted = (pastedOverride
-            ?: if (::chInput.isInitialized) chInput.text.toString()
-               else prefs().getString("cricheroes", "") ?: "").trim()
+            ?: prefs().getString("cricheroes", "") ?: "").trim()
         if (pasted.isBlank()) { toast("Paste match link first"); return }
         if (CricHeroes.extractUrl(pasted) == null) {
             if (::chStatus.isInitialized) {
@@ -6098,8 +6014,17 @@ class MainActivity : Activity(), ConnectChecker {
                     }
                     chRetryBtn?.visibility = View.GONE
                     toast("Match connected!")
-                    // v5.7: link connect hote hi thumbnail me dono
-                    // team ke naam apne aap jud jayein
+                    // v7.4 (Askar): jis match connect karo usi team
+                    // ka title/thumbnail — purana title chipka na
+                    // rahe. Naya paste/connect = naya title turant.
+                    if (match.teamA.isNotBlank() && match.teamB.isNotBlank()) {
+                        liveTitle = "${match.teamA} vs ${match.teamB} | Live Cricket Match"
+                        titleMatchLink = cleanLink
+                        prefs().edit().putString("live_title", liveTitle)
+                            .putString("title_match_link", cleanLink).apply()
+                    }
+                    lastThumbnailTeams = ""
+                    selectedThumbnail = null
                     refreshThumbnailFromMatch()
                     updateScoreboardCard()
                     val wv = ensureChWebView(); attachChWebView(wv)
@@ -6126,44 +6051,6 @@ class MainActivity : Activity(), ConnectChecker {
         }
     }
 
-    private fun removeCricHeroes() {
-        chConnected = false
-        chConnecting = false
-        chMatch = null
-        lastChScoreAt = 0; lastChCheckAt = 0; lastChSignature = ""
-        chFailStreak = 0; chPollCount = 0
-        // v3.7: link box + saved link + score sab clear (pehle link reh jata tha)
-        if (::chInput.isInitialized) chInput.setText("")
-        prefs().edit().putBoolean("ch_connected", false)
-            .remove("cricheroes").apply()
-        state.runs = 0; state.wickets = 0; state.legalBalls = 0
-        state.extras = 0; state.target = 0; state.thisOver.clear()
-        state.matchResult = ""; state.matchResultAt = 0L; state.inningsBreak = false
-        state.totalOversKnown = false
-        state.scoreStarted = false
-        state.teamName = ""; state.opponentName = ""
-        state.batter1.name = ""; state.batter1.runs = 0; state.batter1.balls = 0
-        state.batter2.name = ""; state.batter2.runs = 0; state.batter2.balls = 0
-        state.bowler.name = ""; state.bowler.runs = 0
-        state.bowler.wickets = 0; state.bowler.balls = 0
-        liveScorecardBatters = emptyList()
-        liveScorecardBowlers = emptyList()
-        liveScorecardTeam = ""
-        trackedFall.clear()
-        resetScoreEventState()
-        chPollRunning = false
-        chHandler.removeCallbacks(chPoll)
-        chWebView?.stopLoading()
-        chWebView?.loadUrl("about:blank")
-        refreshOverlay()
-        if (::chStatus.isInitialized) {
-            chStatus.text = ""; chStatus.visibility = View.GONE
-        }
-        chRetryBtn?.visibility = View.GONE
-        refreshThumbnailFromMatch() // v5.7: naam hate, Team A/B wapas
-        updateScoreboardCard()
-        toast("Match removed")
-    }
 
     /** v4.6 direct fetch: sirf summary page, 15s me ek baar, aur
      *  Cloudflare block kare to 3 baar ke baad band — pehle har 2s me
@@ -7383,7 +7270,7 @@ class MainActivity : Activity(), ConnectChecker {
                 selectedThumbnail?.let { bmp ->
                     try { YouTubeLive.uploadThumbnail(access, broadcast.broadcastId, jpegBytes(bmp)) } catch (_: Exception) {}
                 }
-                prefs().edit().putString("yt_prev_link", broadcast.watchUrl).apply()
+                recordBroadcastHistory(liveTitle, broadcast.watchUrl)
                 runOnUiThread {
                     // v6.14: broadcast bante time END confirm karke
                     // home chale gaye hon to live dobara na khule —
@@ -7398,7 +7285,6 @@ class MainActivity : Activity(), ConnectChecker {
                     }
                     ytStatus.text = "✅ Live ready: ${broadcast.watchUrl}$monetNote"
                     streamStarting = false // countdown apna set karega
-                    startCommentPolling()
                     toggleStream()
                 }
             } catch (e: Exception) {
@@ -7959,32 +7845,6 @@ class MainActivity : Activity(), ConnectChecker {
             paint(selected)
             return row
         }
-        fun dropdown(options: List<String>, selected: Int,
-                     onPick: (Int) -> Unit): Button {
-            var sel = selected
-            return Button(this).apply {
-                text = "${options[sel]}  ▾"
-                setTextColor(Color.WHITE); textSize = 15f
-                typeface = fontRegular; isAllCaps = false
-                gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                background = GradientDrawable().apply {
-                    setColor(fieldBg); cornerRadius = dp(14).toFloat()
-                    setStroke(dp(1), fieldBorder)
-                }
-                setPadding(dp(16), dp(8), dp(12), dp(8))
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(58))
-                setOnClickListener {
-                    val labels = options.mapIndexed { i, o ->
-                        o + if (i == sel) "  ✓" else ""
-                    }.toTypedArray()
-                    AlertDialog.Builder(this@MainActivity, R.style.Theme_CricCast_Dialog)
-                        .setItems(labels) { _, i ->
-                            sel = i; text = "${options[i]}  ▾"; onPick(i)
-                        }.show()
-                }
-            }
-        }
 
         // v6.24: approved portrait design wala header
         val headRow = LinearLayout(this).apply {
@@ -8017,8 +7877,16 @@ class MainActivity : Activity(), ConnectChecker {
             if (it.teamA.isNotBlank() && it.teamB.isNotBlank())
                 "${it.teamA} vs ${it.teamB} | Live Cricket Match" else null
         }
-        val titleInput = sheetInput("Live Cricket Match",
-            liveTitle.ifBlank { autoTitle ?: "Live Cricket Match" })
+        // v7.4: match connected hai to usi ka title; purana
+        // saved title (dusre match ka) kabhi chipka na rahe.
+        val sheetTitle = when {
+            autoTitle != null && titleMatchLink.isNotBlank() &&
+                liveTitle.isNotBlank() -> liveTitle
+            autoTitle != null -> autoTitle
+            chMatch == null -> "Live Cricket Match"
+            else -> liveTitle.ifBlank { "Live Cricket Match" }
+        }
+        val titleInput = sheetInput("Live Cricket Match", sheetTitle)
         box.addView(titleInput)
         box.addView(label("Stream by CricCast", 12f,
             Color.rgb(142, 163, 189), bold = false)
@@ -9026,7 +8894,6 @@ class MainActivity : Activity(), ConnectChecker {
         // jo bhi ho, hamesha yahi lagegi.
         themeIndex = 0
         p.edit().putInt("theme", 0).apply()
-        premium = p.getBoolean("premium", false)
         streamWidth = p.getInt("stream_width", 1280); streamHeight = p.getInt("stream_height", 720)
         fps = p.getInt("stream_fps", 30); bitrateKbps = p.getInt("stream_bitrate", 4000)
         thumbnailMode = p.getString("thumbnail_mode", "auto") ?: "auto"
@@ -9046,8 +8913,8 @@ class MainActivity : Activity(), ConnectChecker {
                 .putString("thumbnail_mode", "auto")
                 .putInt("thumbnail_design", 0).apply()
         }
-        commentsOn = p.getBoolean("comments_on", true)
         liveTitle = p.getString("live_title", "") ?: ""
+        titleMatchLink = p.getString("title_match_link", "") ?: ""
         tournamentName = p.getString("tournament_name", "") ?: ""
         liveDescription = p.getString("live_description", "") ?: ""
         livePrivacy = p.getString("live_privacy", "public") ?: "public"
@@ -9168,7 +9035,6 @@ class MainActivity : Activity(), ConnectChecker {
         setStabilization = p.getBoolean("set_stabilization", false)
         setFocusMF = p.getBoolean("set_focus_mf", false)
         setFocusDistance = p.getFloat("set_focus_dist", 2f)
-        setBluetoothMic = p.getBoolean("set_bt_mic", false)
         setChroma = p.getBoolean("set_chroma", false)
         setChromaSensitivity = p.getFloat("set_chroma_sens", 0.4f)
         setChromaBg = p.getInt("set_chroma_bg", 0)
@@ -9182,7 +9048,6 @@ class MainActivity : Activity(), ConnectChecker {
             .putBoolean("set_stabilization", setStabilization)
             .putBoolean("set_focus_mf", setFocusMF)
             .putFloat("set_focus_dist", setFocusDistance)
-            .putBoolean("set_bt_mic", setBluetoothMic)
             .putBoolean("set_chroma", setChroma)
             .putFloat("set_chroma_sens", setChromaSensitivity)
             .putInt("set_chroma_bg", setChromaBg)
@@ -9216,10 +9081,12 @@ class MainActivity : Activity(), ConnectChecker {
         applyCameraFilter()
         if (::statusText.isInitialized) {
             statusText.visibility =
-                if (!fullscreenControls &&
-                    (liveStartedAt > 0 || setLiveIndicator))
+                if (!fullscreenControls && setLiveIndicator)
                     View.VISIBLE else View.GONE
         }
+        liveIndicatorBoxRef?.visibility =
+            if (!fullscreenControls && setLiveIndicator)
+                View.VISIBLE else View.GONE
     }
 
     companion object {
@@ -9228,16 +9095,6 @@ class MainActivity : Activity(), ConnectChecker {
     }
 
 
-    private fun updateFilterButton() {
-        val btn = filterBtnRef ?: return
-        val on = cameraFilterMode != 0
-        btn.background = GradientDrawable().apply {
-            shape = GradientDrawable.OVAL
-            setColor(if (on) yellow else Color.argb(60, 255, 255, 255))
-            setStroke(dp(1), Color.argb(110, 255, 255, 255))
-        }
-        btn.setTextColor(if (on) Color.BLACK else yellow)
-    }
 
     /** Asli GL filter camera par; overlay strip se pehle lagta hai
      *  taaki score strip ka rang na badle, sirf camera video badle. */
@@ -9314,40 +9171,6 @@ class MainActivity : Activity(), ConnectChecker {
         } catch (_: Exception) {}
     }
 
-    /** Route mic audio to a Bluetooth headset (best effort, device dependent). */
-    private fun applyBluetoothMic(on: Boolean): Boolean {
-        val am = getSystemService(Context.AUDIO_SERVICE) as AudioManager
-        return try {
-            if (Build.VERSION.SDK_INT >= 31) {
-                if (on) {
-                    val dev = am.availableCommunicationDevices.firstOrNull {
-                        it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO ||
-                            it.type == AudioDeviceInfo.TYPE_BLE_HEADSET
-                    } ?: return false
-                    am.mode = AudioManager.MODE_IN_COMMUNICATION
-                    am.setCommunicationDevice(dev)
-                } else {
-                    am.clearCommunicationDevice()
-                    am.mode = AudioManager.MODE_NORMAL
-                }
-                true
-            } else {
-                @Suppress("DEPRECATION")
-                if (on) {
-                    if (!am.isBluetoothScoAvailableOffCall) return false
-                    am.mode = AudioManager.MODE_IN_COMMUNICATION
-                    am.startBluetoothSco()
-                    am.isBluetoothScoOn = true
-                } else {
-                    am.isBluetoothScoOn = false
-                    am.stopBluetoothSco()
-                    am.mode = AudioManager.MODE_NORMAL
-                }
-                true
-            }
-        } catch (_: Exception) { false }
-    }
-
     private fun stopRecordingIfAny() {
         if (::camera.isInitialized && camera.isRecording) {
             try { camera.stopRecord() } catch (_: Exception) {}
@@ -9360,7 +9183,6 @@ class MainActivity : Activity(), ConnectChecker {
     private fun savePrefs() {
         prefs().edit()
             .putInt("theme", themeIndex)
-            .putBoolean("premium", premium)
             .putInt("stream_width", streamWidth).putInt("stream_height", streamHeight)
             .putInt("stream_fps", fps).putInt("stream_bitrate", bitrateKbps)
             .putString("thumbnail_mode", thumbnailMode)

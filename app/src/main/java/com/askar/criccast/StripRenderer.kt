@@ -31,7 +31,7 @@ data class PlayerCard(
 )
 
 /**
- * Renders the broadcast overlay (score strip, ticker, player cards,
+ * Renders the broadcast overlay (score strip, player cards,
  * watermark) into a transparent full-frame bitmap. The bitmap is fed to an
  * ImageObjectFilterRender so it is burned into the streamed video and also
  * visible in the camera preview — preview and stream look identical.
@@ -54,6 +54,8 @@ object StripRenderer {
     // 6 Neon Purple.
     const val DEFAULT_STRIP_DESIGN = 15
     @Volatile var stripDesign: Int = DEFAULT_STRIP_DESIGN
+    // v7.3 Askar overlay file (criccast-overlay.html) ka captured
+    // bitmap; ready ho to strip/card/event wahi se, warna native.
     // v6.64 (Askar): sabhi 6 strip wapas, blue Marudi strip
     // bhi rakhi — kul 7. Design/kone bilkul waisi, kuch kata nahi.
     val STRIP_DESIGN_NAMES = listOf(
@@ -99,6 +101,13 @@ object StripRenderer {
     // background asal PNG jaisi hai waisi, MainActivity load
     // karke deta hai; design/resize/safed background nahi.
     @Volatile var blackRedStripBitmap: Bitmap? = null
+    // v8.1 (Askar): strip par uski logo file (logo_4_hkf7)
+    /** Logo file jaisi hai waisi, sirf peeche ka navy rang
+     *  transparent taaki har strip par saaf lage, box na bane. */
+
+    /** v8.2 (Askar): strip par logo mat lagao — strip pehle
+     *  jaisi, purana CricCast text hi rahega. */
+
     @Volatile var finalStripPreviewBitmap: Bitmap? = null
     // v6.69: Design panel preview blank aa raha tha (WebView
     // capture khali). Final code se bani preview photo hamesha
@@ -131,6 +140,13 @@ object StripRenderer {
     )
 
     private fun paletteFor(design: Int): Palette = when (design) {
+        // v7.6 Askar overlay file themes exact: Gold/Blue/Neon/Red/Green
+        // --bg/--ac file jaise, --ink hamesha #0b1f4d (file me badalta nahi)
+        15 -> Palette(bodyHi=Color.rgb(11,31,77),bodyLo=Color.rgb(11,31,77),accent=Color.rgb(255,196,26),accentDeep=Color.rgb(255,196,26),accentText=Color.rgb(11,31,77),secondary=Color.rgb(255,196,26),muted=Color.rgb(220,228,245),rowA=Color.rgb(11,31,77),rowB=Color.rgb(11,31,77))
+        9 -> Palette(bodyHi=Color.rgb(10,79,196),bodyLo=Color.rgb(10,79,196),accent=Color.rgb(255,160,51),accentDeep=Color.rgb(255,160,51),accentText=Color.rgb(11,31,77),secondary=Color.rgb(255,160,51),muted=Color.rgb(225,238,255),rowA=Color.rgb(10,79,196),rowB=Color.rgb(10,79,196))
+        16 -> Palette(bodyHi=Color.rgb(59,20,102),bodyLo=Color.rgb(59,20,102),accent=Color.rgb(103,232,249),accentDeep=Color.rgb(103,232,249),accentText=Color.rgb(11,31,77),secondary=Color.rgb(103,232,249),muted=Color.rgb(235,225,255),rowA=Color.rgb(59,20,102),rowB=Color.rgb(59,20,102))
+        17 -> Palette(bodyHi=Color.rgb(38,38,43),bodyLo=Color.rgb(38,38,43),accent=Color.rgb(255,107,107),accentDeep=Color.rgb(255,107,107),accentText=Color.rgb(11,31,77),secondary=Color.rgb(255,107,107),muted=Color.rgb(235,235,240),rowA=Color.rgb(38,38,43),rowB=Color.rgb(38,38,43))
+        18 -> Palette(bodyHi=Color.rgb(15,92,52),bodyLo=Color.rgb(15,92,52),accent=Color.rgb(198,242,78),accentDeep=Color.rgb(198,242,78),accentText=Color.rgb(11,31,77),secondary=Color.rgb(198,242,78),muted=Color.rgb(225,245,230),rowA=Color.rgb(15,92,52),rowB=Color.rgb(15,92,52))
         // v6.50 Hara-Sona matching set (hara body, sona accent)
         6 -> Palette(
             bodyHi = Color.rgb(6, 84, 44), bodyLo = Color.rgb(2, 40, 22),
@@ -148,14 +164,14 @@ object StripRenderer {
             muted = Color.rgb(170, 235, 215),
             rowA = Color.rgb(5, 62, 52), rowB = Color.rgb(3, 42, 38))
         // v6.35 Neon Purple matching set (Askar ki photo)
-        4, 10, 14, 16 -> Palette(
+        4, 10, 14 -> Palette(
             bodyHi = Color.rgb(38, 10, 92), bodyLo = Color.rgb(10, 4, 38),
             accent = Color.rgb(140, 60, 255), accentDeep = Color.rgb(90, 20, 200),
             accentText = Color.WHITE,
             secondary = Color.rgb(255, 210, 0),
             muted = Color.rgb(210, 190, 255),
             rowA = Color.rgb(42, 14, 96), rowB = Color.rgb(24, 8, 58))
-        7, 8, 9 -> Palette(
+        7, 8 -> Palette(
             bodyHi = Color.rgb(0, 32, 84), bodyLo = Color.rgb(0, 16, 48),
             accent = Color.rgb(255, 140, 0), accentDeep = Color.rgb(245, 110, 0),
             accentText = Color.rgb(10, 16, 32),
@@ -169,21 +185,13 @@ object StripRenderer {
             secondary = Color.rgb(125, 200, 255),
             muted = Color.rgb(196, 220, 248),
             rowA = Color.rgb(15, 62, 134), rowB = Color.rgb(9, 44, 102))
-        2, 17 -> Palette(
+        2 -> Palette(
             bodyHi = Color.rgb(34, 34, 38), bodyLo = Color.rgb(8, 8, 10),
             accent = Color.rgb(230, 25, 35), accentDeep = Color.rgb(178, 12, 24),
             accentText = Color.WHITE,
             secondary = Color.rgb(255, 92, 92),
             muted = Color.rgb(216, 216, 222),
             rowA = Color.rgb(38, 38, 42), rowB = Color.rgb(24, 24, 28))
-        // v7.2 Green strip matching set (hara body, lime accent)
-        18 -> Palette(
-            bodyHi = Color.rgb(15, 90, 56), bodyLo = Color.rgb(4, 48, 29),
-            accent = Color.rgb(198, 242, 78), accentDeep = Color.rgb(169, 217, 74),
-            accentText = Color.rgb(4, 48, 29),
-            secondary = Color.rgb(198, 242, 78),
-            muted = Color.rgb(183, 197, 227),
-            rowA = Color.rgb(13, 78, 48), rowB = Color.rgb(6, 56, 34))
         else -> Palette(
             bodyHi = Color.rgb(8, 44, 110), bodyLo = Color.rgb(3, 18, 48),
             accent = Color.rgb(255, 196, 0), accentDeep = Color.rgb(245, 158, 11),
@@ -306,17 +314,6 @@ object StripRenderer {
         }
     }
 
-    private fun drawShortBox(c: Canvas, box: RectF, team: String,
-                             accent: Int, textColor: Int) {
-        c.drawRoundRect(box, box.height() * 0.18f, box.height() * 0.18f,
-            paint(Color.argb(90, 0, 0, 0), 1f))
-        c.drawRoundRect(box, box.height() * 0.18f, box.height() * 0.18f,
-            paint(accent, 1f).apply {
-                style = Paint.Style.STROKE
-                strokeWidth = box.height() * 0.035f })
-        fitTextCentered(c, teamShort(team), box, box.width() * 0.88f,
-            textColor, box.height() * 0.52f)
-    }
 
     /** v6.56 (Askar): lamba team naam do line me bada saaf,
      *  ek line me sikud kar chhota nahi hoga, katega bhi nahi.
@@ -397,17 +394,11 @@ object StripRenderer {
             w * 0.4f, pal.secondary, h * 0.24f, Paint.Align.CENTER)
     }
 
-    /**
-     * [tickerSegment] rotates the score-ticker text; [tickerFlash]
-     * highlights a fresh score change: 0 none, 1 boundary, 2 wicket, 3 update.
-     * [cards] are the player cards currently visible (manual or auto-shown).
-     */
+    /** [cards] are the player cards currently visible (manual or auto-shown). */
     fun renderOverlay(
         width: Int, height: Int,
         state: ScoreState, theme: StripTheme,
-        ticker: String, premium: Boolean,
         cards: List<PlayerCard> = emptyList(),
-        tickerSegment: Int = 0, tickerFlash: Int = 0, showScoreTicker: Boolean = true,
         showScorecard: Boolean = false, scorecard: ScorecardData = ScorecardData(),
         eventText: String = "", eventSub: String = "", eventColor: Int = 0,
         eventProgress: Float = 0f
@@ -416,7 +407,9 @@ object StripRenderer {
         val c = Canvas(bmp)
         val w = width.toFloat(); val h = height.toFloat()
 
-        if (!premium) {
+        // CRIC CAST watermark (premium gate v8.8 me hataya,
+        // nishan pehle jaisa hi rehta hai).
+        run {
             val p = paint(Color.argb(170, 255, 255, 255), h * 0.032f)
             p.textAlign = Paint.Align.RIGHT
             p.setShadowLayer(4f, 0f, 2f, Color.argb(160, 0, 0, 0))
@@ -425,6 +418,15 @@ object StripRenderer {
             c.drawCircle(w * 0.985f - p.measureText("CRIC CAST") - h * 0.02f, h * 0.045f, h * 0.011f, dot)
         }
 
+        // v7.4 (Askar screenshot 29 Dec: "strip nahi dikh rahi",
+        // T scoreboard kata/chipa): v7.3 overlay HTML bitmap poori
+        // screen par chipak kar asal strip ko dhak raha tha — uski
+        // strip frame ke bilkul neeche (bottom 14px) thi, phone
+        // preview crop aur YT button ke neeche kat gayi, aur card
+        // strip se takra raha tha. Ab strip/scorecard/card/event
+        // hamesha native render: strip neeche 90.5% par poori,
+        // T scoreboard upar-beech me poora, strip kabhi dhakti
+        // nahi, ek hi strip, blink nahi (key badle tabhi bitmap).
         if (showScorecard) {
             // v6.3 (Askar photo): full scoreboard halka chhota —
             // ~80% chauda beech me, chaaron taraf camera dikhe,
@@ -432,7 +434,7 @@ object StripRenderer {
             // v6.30: full list ke liye card uncha (upar-neeche
             // kam khali), chaudi wahi ~80% beech me.
             // v6.42 professional design: scoreboard upar, strip neeche
-            drawScorecard(c, RectF(w * 0.075f, h * 0.035f, w * 0.925f, h * 0.745f),
+            drawScorecard(c, RectF(w * 0.085f, h * 0.030f, w * 0.915f, h * 0.720f),
                 state, scorecard, theme)
             val scMargin = if (stripDesign == 12) w * 0.10f else w * 0.014f // Askar code left:10vw
             val scStripH = when (stripDesign) {
@@ -483,41 +485,12 @@ object StripRenderer {
             17 -> (w - stripMargin * 2) * 169f / 2290f // Askar black_red 2290x169 exact
             else -> h * 0.118f
         }
-        val tickerH = if (ticker.isNotBlank()) h * 0.038f else 0f
-        // v5.1: strip pakka upar. Preview Fill mode me 16:9 frame phone ki
-        // chaudi screen par upar-neeche ~8.5% crop hota hai, isliye bitmap
-        // me neeche 14% jagah chhodne par hi phone screen par strip ke
-        // neeche ~6.6% khali jagah dikhti hai aur strip katti nahi.
-        // v6.70 (Askar screenshot): final strip bottom 12px par
-        // phone preview me neeche kat jaati thi. Design/code bilkul
-        // waisa hi, sirf poori strip upar uthayi — baaki strips
-        // wali jagah (neeche 14% khali) taaki puri dikhe.
-        // v6.98 (Askar: "score pati upar h" + "Yt live set ho
-        // aisi jagah set karo"): strip ka neeche wala kinara
-        // 16:9 stream frame ke 90.5% par. YT live me neeche
-        // ~9.5% jagah YT ke button/title ke liye bachi rehti
-        // hai, strip dhakti nahi; phone preview Fill crop
-        // (upar-neeche ~8%) me bhi strip katti nahi aur
-        // screen ke bilkul neeche dikhti hai.
+        // strip neeche kinara frame ke 90.5% par (v6.98)
         val bottom = h * 0.905f
-        // Final strip apni jagah par rahegi, ticker ho to woh strip
-        // ke upar aayega taaki final design dhake nahi.
-        val tickerTop = if ((stripDesign == 9 || stripDesign == 11))
-            bottom - stripH - (if (tickerH > 0) h * 0.008f + tickerH else 0f)
-            else bottom - tickerH
-        val stripTop = if ((stripDesign == 9 || stripDesign == 11)) bottom - stripH
-            else tickerTop - (if (tickerH > 0) h * 0.008f else 0f) - stripH
-
-        val scoreTickerH = if (showScoreTicker) h * 0.044f else 0f
-        val scoreTickerTop = (if ((stripDesign == 9 || stripDesign == 11) && tickerH > 0) tickerTop else stripTop) -
-            h * 0.008f - scoreTickerH
+        val stripTop = bottom - stripH
         if (cards.isNotEmpty()) {
-            drawPlayerCards(c, w, h, margin, scoreTickerTop - h * 0.016f, cards, theme)
+            drawPlayerCards(c, w, h, margin, stripTop - h * 0.024f, cards, theme)
         }
-        if (showScoreTicker) drawScoreTicker(
-            c, RectF(margin, scoreTickerTop, w - margin, scoreTickerTop + scoreTickerH),
-            state, tickerSegment, tickerFlash
-        )
 
         if ((stripDesign == 9 || stripDesign == 11)) drawFinalStripBitmap(c, w, h)
         else drawStrip(c, RectF(stripMargin, stripTop, w - stripMargin, stripTop + stripH), state, theme)
@@ -535,12 +508,6 @@ object StripRenderer {
             c, RectF(stripMargin, stripTop - h * 0.058f,
                 w - stripMargin, stripTop - h * 0.006f), state)
 
-        if (tickerH > 0) {
-            val r = RectF(margin, tickerTop, w - margin, bottom)
-            c.drawRoundRect(r, tickerH * 0.25f, tickerH * 0.25f, paint(theme.accent, 1f))
-            fitText(c, ticker.uppercase(Locale.ROOT), w / 2, tickerTop + tickerH * 0.72f,
-                r.width() * 0.96f, theme.accentText, tickerH * 0.58f, Paint.Align.CENTER)
-        }
         return bmp
     }
 
@@ -577,136 +544,73 @@ object StripRenderer {
      * strip dhakta nahi. Scale-in animation, ~2.8 s me khud hat jata
      * hai. Preview aur stream dono me dikhta hai (ek hi overlay bitmap).
      */
+
+    // v7.6 overlay file #event: flat --bg panel, --ac kinari/kone,
+    // baayein-daayein skewX(-14deg) --ac block me bada number,
+    // beech --ac title (Four!/Six!/Wicket!). W par block/kinari
+    // #d92626, akshar safed (file #event.W). Strip ke upar, dhakta nahi.
     private fun drawEvent(c: Canvas, w: Float, h: Float, stripTop: Float,
                           text: String, sub: String, accent: Int, progress: Float) {
         val p = progress.coerceIn(0f, 1f)
         val inP = (p / 0.16f).coerceIn(0f, 1f)
-        val ease = 1f - (1f - inP) * (1f - inP) * (1f - inP) // easeOutCubic
-        val scale = 0.55f + 0.45f * ease +
-            if (inP in 0.7f..1f) 0.04f * kotlin.math.sin((inP - 0.7f) / 0.3f * Math.PI).toFloat() else 0f
+        val ease = 1f - (1f - inP) * (1f - inP) * (1f - inP)
         val alpha = when {
             p < 0.08f -> (p / 0.08f * 255).toInt()
             p > 0.82f -> ((1f - p) / 0.18f * 255).toInt()
             else -> 255
         }.coerceIn(0, 255)
-        val slideY = if (p > 0.82f) (p - 0.82f) / 0.18f * h * 0.04f
-            else (1f - ease) * h * 0.03f
-
-        // v6.3: event design bhi chuni strip ke colour matching me
         val pal = palette
-        val gold = pal.accent
-        val navy = pal.bodyLo
-        val sixColor = if (stripDesign == 2) Color.WHITE else pal.secondary
-        // Design parivar: number, main akshar rang, neeche wali line
-        val (badge, mainColor, subText, subColor) = when (text) {
-            "FOUR!" -> EventStyle("4", Color.WHITE, "BOUNDARY", Color.WHITE)
-            "SIX!" -> EventStyle("6", sixColor, "MAXIMUM", Color.WHITE)
-            "WICKET!" -> EventStyle("W", Color.rgb(255, 64, 48), "BATTER OUT", Color.WHITE)
-            "FIFTY!" -> EventStyle("50", sixColor, sub, Color.WHITE)
-            "CENTURY!" -> EventStyle("100", sixColor, sub, Color.WHITE)
-            else -> EventStyle("↺", Color.WHITE, sub, pal.secondary) // REPLAY
+        val wicket = text == "WICKET!"
+        val blockColor = if (wicket) Color.rgb(217, 38, 38) else pal.accent
+        val blockText = if (wicket) Color.WHITE else pal.accentText
+        val (badge, title) = when (text) {
+            "FOUR!" -> "4" to "Four!"
+            "SIX!" -> "6" to "Six!"
+            "WICKET!" -> "W" to "Wicket!"
+            "FIFTY!" -> "50" to "Fifty!"
+            "CENTURY!" -> "100" to "Century!"
+            else -> "↺" to text
         }
-
-        val bw = w * 0.80f * scale
-        val bh = h * 0.205f * scale
-        val cx = w / 2
-        // Neeche wala kinara strip se upar rahe — strip kabhi dhake nahi.
-        val bottomY = stripTop - h * 0.020f + slideY
+        val bw = w * 0.83f
+        val bh = h * 0.17f
+        val left = (w - bw) / 2
+        val bottomY = stripTop - h * 0.018f + (1f - ease) * h * 0.02f
         val topY = bottomY - bh
+        val rect = RectF(left, topY, left + bw, bottomY)
+        val radius = w * 0.010f
+        fun fill(color: Int) = paint(color, 1f).apply { this.alpha = alpha }
+        c.save()
+        c.clipPath(Path().apply { addRoundRect(rect, radius, radius, Path.Direction.CW) })
+        c.drawRect(rect, fill(pal.bodyLo))
+        // skewX(-14deg) block: upar wala kinara daayein sarka
+        val slant = bh * 0.25f
+        val blockW = bw * 0.17f
+        fun skewBlock(x0: Float, x1: Float) = Path().apply {
+            moveTo(x0 + slant, topY); lineTo(x1 + slant, topY)
+            lineTo(x1, bottomY); lineTo(x0, bottomY); close()
+        }
+        c.drawPath(skewBlock(left - slant, left + blockW), fill(blockColor))
+        c.drawPath(skewBlock(left + bw - blockW, left + bw), fill(blockColor))
+        c.restore()
+        c.drawRoundRect(rect, radius, radius, fill(blockColor).apply {
+            style = Paint.Style.STROKE; strokeWidth = maxOf(2f, w * 0.0018f) })
         val cy = (topY + bottomY) / 2
-        val left = cx - bw / 2
-        val right = cx + bw / 2
-        val slant = bh * 0.24f
-        val blockW = bw * 0.175f
-
-        fun quad(x0: Float, x1: Float): Path = Path().apply {
-            moveTo(x0 + slant, topY); lineTo(x1, topY)
-            lineTo(x1 - slant, bottomY); lineTo(x0, bottomY); close()
+        listOf(left + blockW / 2, left + bw - blockW / 2).forEach { cx ->
+            val bp = paint(blockText, bh * 0.62f).apply {
+                this.alpha = alpha; textAlign = Paint.Align.CENTER }
+            var bs = bh * 0.62f
+            while (bp.measureText(badge) > blockW * 0.9f && bs > 10f) { bs *= 0.92f; bp.textSize = bs }
+            c.drawText(badge, cx, cy + bs * 0.36f, bp)
         }
-        fun fill(color: Int): Paint = paint(color, 1f).apply { this.alpha = alpha }
-
-        // Halki sunehri chamak peeche
-        val glow = paint(gold, 1f).apply { this.alpha = alpha / 4 }
-        c.drawPath(quad(left - bh * 0.05f, right + bh * 0.05f), glow)
-        // Beech wala navy hissa (halka gradient, photo jaisa)
-        val bodyP = paint(navy, 1f).apply {
-            this.alpha = alpha
-            shader = LinearGradient(left, topY, left, bottomY,
-                pal.bodyHi, navy, Shader.TileMode.CLAMP)
-        }
-        c.drawPath(quad(left, right), bodyP)
-        // Baayein + daayein peele block
-        c.drawPath(quad(left, left + blockW + slant), fill(gold))
-        c.drawPath(quad(right - blockW - slant, right), fill(gold))
-        // Sunehri kinari poore design par
-        c.drawPath(quad(left, right), paint(gold, 1f).apply {
-            style = Paint.Style.STROKE; strokeWidth = bh * 0.028f; this.alpha = alpha
-        })
-
-        val italic = Typeface.create("sans-serif", Typeface.BOLD_ITALIC)
-        // Baayein block me bada number / W
-        val badgeP = paint(pal.accentText, bh * 0.62f).apply {
-            this.alpha = alpha; typeface = italic; textAlign = Paint.Align.CENTER
-        }
-        var bs = bh * 0.62f
-        while (badgeP.measureText(badge) > blockW * 0.92f && bs > 10f) {
-            bs *= 0.92f; badgeP.textSize = bs
-        }
-        c.drawText(badge, left + blockW / 2 + slant * 0.28f, cy + bs * 0.36f, badgeP)
-
-        // Daayein block me ball ka nishan (navy gola, sunehri seam)
-        val ballCx = right - blockW / 2 - slant * 0.28f
-        val ballR = bh * 0.27f
-        c.drawCircle(ballCx, cy, ballR, fill(Color.WHITE))
-        val seam = paint(Color.rgb(200, 30, 30), 1f).apply {
-            style = Paint.Style.STROKE; strokeWidth = bh * 0.022f; this.alpha = alpha
-        }
-        c.drawArc(RectF(ballCx - ballR * 1.45f, cy - ballR, ballCx - ballR * 0.05f, cy + ballR),
-            -62f, 124f, false, seam)
-        c.drawArc(RectF(ballCx + ballR * 0.05f, cy - ballR, ballCx + ballR * 1.45f, cy + ballR),
-            118f, 124f, false, seam)
-
-        // Beech me speed wali patli linein (photo jaisi)
-        val lineP = paint(Color.WHITE, 1f).apply {
-            this.alpha = alpha / 2; strokeWidth = bh * 0.016f
-        }
-        val midL = left + blockW + slant * 0.9f
-        val midR = right - blockW - slant * 0.9f
-        c.drawLine(midL + bw * 0.02f, topY + bh * 0.16f, midL + bw * 0.10f, topY + bh * 0.16f, lineP)
-        c.drawLine(midR - bw * 0.10f, topY + bh * 0.16f, midR - bw * 0.02f, topY + bh * 0.16f, lineP)
-        c.drawLine(midL + bw * 0.02f, bottomY - bh * 0.14f, midL + bw * 0.10f, bottomY - bh * 0.14f, lineP)
-        c.drawLine(midR - bw * 0.10f, bottomY - bh * 0.14f, midR - bw * 0.02f, bottomY - bh * 0.14f, lineP)
-
-        // Bada main akshar
-        val mainP = paint(mainColor, bh * 0.50f).apply {
-            this.alpha = alpha; typeface = italic; textAlign = Paint.Align.CENTER
-            setShadowLayer(bh * 0.035f, 0f, bh * 0.025f, Color.argb(alpha, 0, 0, 0))
-        }
-        var ms = bh * 0.50f
-        while (mainP.measureText(text) > (midR - midL) * 0.96f && ms > 10f) {
-            ms *= 0.92f; mainP.textSize = ms
-        }
-        c.drawText(text, cx, cy + ms * 0.16f, mainP)
-
-        // Neeche wali line dono taraf chhoti sunehri rekha ke saath
-        if (subText.isNotBlank()) {
-            val subP = paint(subColor, bh * 0.155f).apply {
-                this.alpha = alpha; textAlign = Paint.Align.CENTER
-            }
-            var ss = bh * 0.155f
-            while (subP.measureText(subText) > (midR - midL) * 0.80f && ss > 8f) {
-                ss *= 0.92f; subP.textSize = ss
-            }
-            val subY = cy + bh * 0.335f
-            c.drawText(subText, cx, subY, subP)
-            val half = subP.measureText(subText) / 2
-            val dash = paint(gold, 1f).apply {
-                this.alpha = alpha; strokeWidth = bh * 0.020f
-            }
-            c.drawLine(cx - half - bw * 0.055f, subY - ss * 0.32f,
-                cx - half - bw * 0.018f, subY - ss * 0.32f, dash)
-            c.drawLine(cx + half + bw * 0.018f, subY - ss * 0.32f,
-                cx + half + bw * 0.055f, subY - ss * 0.32f, dash)
+        val tp = paint(pal.accent, bh * 0.44f).apply {
+            this.alpha = alpha; textAlign = Paint.Align.CENTER }
+        var ts = bh * 0.44f
+        while (tp.measureText(title) > bw * 0.58f && ts > 10f) { ts *= 0.92f; tp.textSize = ts }
+        c.drawText(title, w / 2, cy + ts * (if (sub.isNotBlank()) 0.10f else 0.36f), tp)
+        if (sub.isNotBlank()) {
+            val sp = paint(Color.WHITE, bh * 0.20f).apply {
+                this.alpha = alpha; textAlign = Paint.Align.CENTER }
+            c.drawText(sub, w / 2, cy + bh * 0.34f, sp)
         }
     }
 
@@ -809,70 +713,6 @@ object StripRenderer {
     }
 
     /** Rotating score ticker above the strip (v1.5), blue-styled in v2.2. */
-    private fun drawScoreTicker(
-        c: Canvas, rect: RectF, s: ScoreState, segmentIndex: Int, flash: Int
-    ) {
-        val gold = Color.rgb(255, 193, 37)
-        val bg = when (flash) {
-            1 -> gold
-            2 -> Color.rgb(198, 30, 30)
-            3 -> blueMid
-            else -> blueDeep
-        }
-        val fg = if (flash == 1) blueDeep else Color.WHITE
-        val th = rect.height()
-        c.drawRoundRect(rect, th * 0.28f, th * 0.28f, paint(bg, 1f))
-        val border = paint(blueHi, 1f).apply {
-            style = Paint.Style.STROKE; strokeWidth = th * 0.035f
-        }
-        c.drawRoundRect(rect, th * 0.28f, th * 0.28f, border)
-
-        val labelW = rect.width() * 0.115f
-        val labelRect = RectF(rect.left, rect.top, rect.left + labelW, rect.bottom)
-        c.drawRoundRect(labelRect, th * 0.28f, th * 0.28f, paint(gold, 1f))
-        c.drawRect(rect.left + labelW - th * 0.28f, rect.top,
-            rect.left + labelW, rect.bottom, paint(gold, 1f))
-        fitText(c, "● SCORE", rect.left + labelW / 2, rect.top + th * 0.68f,
-            labelW * 0.94f, blueDeep, th * 0.46f, Paint.Align.CENTER)
-
-        val lastCode = s.thisOver.lastOrNull()
-        val lastBallText = when (lastCode) {
-            null -> "Match shuru hone wala hai"
-            "4" -> "FOUR! Chauka laga"
-            "6" -> "SIX! Lamba chhakka"
-            "W" -> "WICKET! Batter out"
-            "WD" -> "Wide ball"
-            "NB" -> "No ball"
-            "0" -> "Dot ball"
-            else -> "Last ball: $lastCode run"
-        }
-        val segments = listOf(
-            "${s.teamName.uppercase(Locale.ROOT)} ${s.runs}/${s.wickets} " +
-                "(${s.oversText}/${s.totalOvers} OV)  •  CRR " +
-                String.format(Locale.US, "%.2f", s.crr),
-            "★ ${s.striker.name.uppercase(Locale.ROOT)} ${batterFig(s.striker)}" +
-                "  •  ${s.nonStriker.name.uppercase(Locale.ROOT)} " +
-                batterFig(s.nonStriker),
-            "BOWLER ${s.bowler.name.uppercase(Locale.ROOT)} ${s.bowler.figuresText}" +
-                "  •  EXTRAS ${s.extras}",
-            if (s.inningsBreak)
-                "INNINGS BREAK  •  TARGET ${s.target} RUNS"
-            else if (s.isChase)
-                "NEED ${s.runsNeeded} OFF ${s.ballsLeft} BALLS  •  TARGET ${s.target}"
-            else
-                "PROJECTED ${s.projected}  •  VS ${s.opponentName.uppercase(Locale.ROOT)} YET TO BAT",
-            lastBallText + if (s.thisOver.isNotEmpty())
-                "  •  THIS OVER: " + s.thisOver.joinToString(" ") else ""
-        )
-        val text = if (flash == 1 || flash == 2) {
-            "$lastBallText  •  ${s.teamName.uppercase(Locale.ROOT)} " +
-                "${s.runs}/${s.wickets} (${s.oversText} OV)"
-        } else {
-            segments[((segmentIndex % segments.size) + segments.size) % segments.size]
-        }
-        fitText(c, text, rect.left + labelW + rect.width() * 0.016f,
-            rect.top + th * 0.68f, rect.width() * 0.855f, fg, th * 0.50f)
-    }
 
     /**
      * International Blue strip (v2.2):
@@ -966,24 +806,6 @@ object StripRenderer {
     /** v6.93: live screen par Android view se bhi strip —
      *  GL filter kabhi gir jaye to bhi Askar ko screen par
      *  strip pakki dikhe; stream me GL overlay waisa hi hai. */
-    fun renderLiveStripBitmap(state: ScoreState, width: Int = 1280): Bitmap {
-        val stripH = (width * when (stripDesign) {
-            4 -> 0.067f; 5, 6 -> 0.972f * 115f / 1900f
-            8 -> 0.972f * 200f / 1920f; 9, 11 -> 0.972f * 88f / 1280f
-            10 -> 0.972f * 98f / 2048f
-            12 -> 0.80f * 172f * 0.6f / 2300f
-            13 -> 0.972f * 129f / 2048f
-            14 -> 0.972f * 143f / 1920f
-            15, 18 -> 0.972f * 100f / 1800f
-            16 -> 0.972f * 143f / 1920f
-            17 -> 0.972f * 169f / 2290f; else -> 0.105f }).toInt().coerceAtLeast(40)
-        val bmp = Bitmap.createBitmap(width, stripH, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        val margin = if (stripDesign == 12) width * 0.10f else width * 0.014f
-        drawStripDesign(c, RectF(margin, 0f, width - margin, stripH.toFloat()),
-            state, Themes.all[0], stripDesign)
-        return bmp
-    }
 
     /**
      * Design list ke liye strip preview — asal strip hi sample
@@ -1028,6 +850,30 @@ object StripRenderer {
         return bmp
     }
 
+    /**
+     * v7.8 (Askar file strip-design_12_bur4.html): Strip Design
+     * page ke card me asal strip ka preview — sample score nahi.
+     * Match juda ho to asal live score, na ho to khali saaf
+     * strip (ScoreState scoreStarted=false). Transparent
+     * background, card ka rang peeche dikhega, safed nahi.
+     */
+    fun renderStripDesignPreview(design: Int, s: ScoreState,
+                                 width: Int = 1080): Bitmap {
+        val ratio = when (design) {
+            9, 11 -> 0.972f * 88f / 1280f
+            15, 18 -> 0.972f * 100f / 1800f
+            16 -> 0.972f * 143f / 1920f
+            17 -> 0.972f * 169f / 2290f
+            else -> 0.085f
+        }
+        val height = (width * ratio).toInt().coerceAtLeast(48)
+        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val c = Canvas(bmp)
+        drawStripDesign(c, RectF(0f, 0f, width.toFloat(), height.toFloat()),
+            s, Themes.all[0], design)
+        return bmp
+    }
+
 
 
     /**
@@ -1041,8 +887,6 @@ object StripRenderer {
     // hisse aur safed akshar waise ke waise. Border ki sona
     // lining saaf-suthri rehti hai kyunki wahi transparent
     // kinara wala rasta lagta hai jo Default strip par hai.
-    @Volatile private var haraSonaSource: Bitmap? = null
-    @Volatile private var haraSonaStrip: Bitmap? = null
 
     @Synchronized
 
@@ -1170,15 +1014,8 @@ object StripRenderer {
                 quadTo(fx(cx + r * .3f), fy(cy + r * .2f), fx(cx + r * .6f), fy(cy - r * .75f))
             }, seam)
         }
-        // logo: ball + CricCast italic, file jagah par (score ho ya na ho)
-        ballMark(1664f, 50f, 18f, if (green) Color.rgb(223, 238, 228) else Color.rgb(245, 180, 0),
-            if (green) dark else Color.rgb(15, 27, 64))
-        val logoP = paint(accent, fs(28f))
-        logoP.typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC)
-        logoP.textAlign = Paint.Align.LEFT
-        val logoW = logoP.measureText("CricCast")
-        if (logoW > fw(90f)) logoP.textScaleX = fw(90f) / logoW
-        c.drawText("CricCast", fx(1686f), fy(51f) + fs(10f), logoP)
+        ballMark(1664f, 50f, 18f, accent, dark)
+        fitText(c, "CricCast", fx(1730f), fy(61f), fw(100f), accent, fs(28f), Paint.Align.CENTER)
 
         if (!s.scoreStarted) {
             // score na aaya ho to box khali saaf, fake score nahi;
@@ -1343,13 +1180,8 @@ object StripRenderer {
                 paint(Color.rgb(128, 88, 238), 1f).apply {
                     style = Paint.Style.STROKE; strokeWidth = fs(2f) })
         }
-        // Cric / Cast — code jagah, font-size 42, safed/peela
-        val brand = paint(Color.WHITE, fs(42f)).apply {
-            typeface = Typeface.create("sans-serif", Typeface.BOLD)
-            textAlign = Paint.Align.CENTER }
-        c.drawText("Cric", fx(1810f), fy(66f), brand)
-        brand.color = Color.rgb(255, 196, 0)
-        c.drawText("Cast", fx(1810f), fy(111f), brand)
+        fitText(c, "CricCast", fx(1815f), fy(88f), fw(170f),
+            Color.rgb(255, 196, 0), fs(40f), Paint.Align.CENTER)
         if (!s.scoreStarted) return // saaf khali, fake score nahi
         val ink = Color.rgb(23, 10, 51)
         val cyan = Color.rgb(87, 216, 245)
@@ -1998,185 +1830,107 @@ object StripRenderer {
      * Font halka chhota. Values asli live/manual hi, blank="-".
      * Rang chuni strip ke matching set se (PNG strip = navy-yellow).
      */
+
+    // v7.6 Askar overlay file (criccast_overlay_8_0y6y.html) panel:
+    // flat --bg, .15cqw --ac kinari, 1cqw kone, --ac head par --ink
+    // team/score, row grid 1fr + 4x8cqw (Batter R B 4s 6s), upar
+    // #ffffff22 line. Native render hai taaki strip kabhi dhake nahi;
+    // dismissal/bowling/yet-to-bat/FOW purani detail neeche barkarar.
     private fun drawScorecard(c: Canvas, rect: RectF, s: ScoreState, data: ScorecardData,
                               theme: StripTheme = Themes.all[0]) {
-        val pal = if (stripDesign == 5) paletteFor(0) else palette
-        val yellow = pal.accent; val yellowDeep = pal.accentDeep
-        val ink = pal.accentText
+        val pal = palette
         val w = rect.width(); val h = rect.height()
-        val pad = w * 0.016f
+        val pad = w * 0.018f
+        val radius = w * 0.012f
         val started = s.scoreStarted
-        // body
-        c.drawRoundRect(RectF(rect.left, rect.top + h * 0.010f, rect.right, rect.bottom + h * 0.010f),
-            h * 0.035f, h * 0.035f, paint(Color.argb(120, 0, 0, 0), 1f))
-        val frame = paint(pal.bodyLo, 1f).apply {
-            shader = LinearGradient(rect.left, rect.top, rect.left, rect.bottom,
-                pal.bodyHi, pal.bodyLo, Shader.TileMode.CLAMP)
-        }
-        c.drawRoundRect(rect, h * 0.035f, h * 0.035f, frame)
-        // header patti
-        val headH = h * 0.115f; val headBottom = rect.top + headH
-        val head = paint(pal.bodyHi, 1f).apply {
-            shader = LinearGradient(rect.left, rect.top, rect.right, rect.top,
-                pal.bodyHi, pal.bodyLo, Shader.TileMode.CLAMP)
-        }
-        c.drawRoundRect(RectF(rect.left, rect.top, rect.right, headBottom),
-            h * 0.035f, h * 0.035f, head)
-        c.drawRect(rect.left, headBottom - headH * 0.4f, rect.right, headBottom, head)
-        fitText(c, "BATTING SCORECARD", rect.left + pad, rect.top + headH * 0.66f,
-            w * 0.20f, pal.secondary, headH * 0.34f)
-        fitText(c, s.teamName.ifBlank { "-" }.uppercase(Locale.ROOT),
-            rect.left + w * 0.235f, rect.top + headH * 0.70f,
-            w * 0.42f, Color.WHITE, headH * 0.44f)
-        fitText(c, if (started) "${s.runs}/${s.wickets}  •  ${s.oversText} OV" else "-",
-            rect.right - pad, rect.top + headH * 0.68f,
-            w * 0.28f, pal.secondary, headH * 0.40f, Paint.Align.RIGHT)
-        // batted vs yet-to-bat alag (blank status/runs = abhi nahi khela)
+        c.drawRoundRect(rect, radius, radius, paint(pal.bodyLo, 1f))
+        // head: --ac background, --ink akshar, team baayein score daayein
+        val headH = h * 0.105f
+        c.save()
+        val clip = Path().apply { addRoundRect(rect, radius, radius, Path.Direction.CW) }
+        c.clipPath(clip)
+        c.drawRect(rect.left, rect.top, rect.right, rect.top + headH, paint(pal.accent, 1f))
+        c.restore()
+        fitText(c, s.teamName.ifBlank { "-" },
+            rect.left + pad, rect.top + headH * 0.68f, w * 0.58f, pal.accentText, headH * 0.46f)
+        fitText(c, if (started) "${s.runs}/${s.wickets} (${s.oversText} ov)" else "-",
+            rect.right - pad, rect.top + headH * 0.68f, w * 0.34f, pal.accentText,
+            headH * 0.46f, Paint.Align.RIGHT)
         val allBat = data.batters.take(11)
         val batted = allBat.filter {
             it.status.isNotBlank() || it.runs.isNotBlank() || it.balls.isNotBlank()
         }.ifEmpty { allBat.take(2) }
-        // v6.53 (Askar): Yet To Bat detail scoreboard me pakki —
-        // page se aaye naam pehle, warna list ke bache naam.
         val yetNames = (data.yetToBat + allBat.filter { it !in batted }
-            .map { it.name }).filter { it.isNotBlank() }
-            .distinctBy { it.lowercase() }
+            .map { it.name }).filter { it.isNotBlank() }.distinctBy { it.lowercase() }
         val bowlers = data.bowlers.take(6)
         val fows = data.fallOfWickets.take(10)
-        // geometry: batting baayein 66%, bowling daayein corner box
-        val tableTop = headBottom + h * 0.012f
-        val footLines = 2 + (if (fows.isNotEmpty()) 1 else 0)
-        val footH = h * 0.062f * footLines
-        val tableBottom = rect.bottom - footH - h * 0.014f
-        val colHeadH = h * 0.052f
-        val rowH = min(h * 0.082f,
-            (tableBottom - tableTop - colHeadH) / maxOf(1, batted.size))
-        val batRight = rect.left + w * 0.665f
-        val fs = min(rowH * 0.50f, h * 0.038f)
-        // batting column header
-        val numX = listOf(0.435f, 0.485f, 0.530f, 0.575f, 0.630f)
-        fitText(c, "BATSMAN", rect.left + pad, tableTop + colHeadH * 0.70f,
-            w * 0.18f, pal.muted, colHeadH * 0.48f)
-        fitText(c, "DISMISSAL", rect.left + w * 0.205f, tableTop + colHeadH * 0.70f,
-            w * 0.18f, pal.muted, colHeadH * 0.48f)
-        listOf("R", "B", "4s", "6s", "SR").forEachIndexed { i, label ->
-            fitText(c, label, rect.left + w * numX[i], tableTop + colHeadH * 0.70f,
-                w * 0.045f, pal.muted, colHeadH * 0.48f, Paint.Align.CENTER)
+        // neeche ki detail lines: Extras, Bowling, Yet To Bat, FOW
+        val footCount = 1 + (if (bowlers.isNotEmpty()) 1 else 0) +
+            (if (yetNames.isNotEmpty()) 1 else 0) + (if (fows.isNotEmpty()) 1 else 0)
+        val rowsTop = rect.top + headH
+        val footH = h * 0.058f * footCount
+        val tableBottom = rect.bottom - footH
+        val rowCount = 1 + maxOf(1, batted.size)
+        val rowH = min(h * 0.088f, (tableBottom - rowsTop) / rowCount)
+        val fs = min(rowH * 0.52f, h * 0.040f)
+        // grid: Batter 1fr, R B 4s 6s har ek 8cqw (~9.6% panel)
+        val colW = w * 0.096f
+        val numCx = (0..3).map { rect.right - pad - colW * (3 - it) - colW / 2 }
+        fun rowLine(y: Float) = c.drawLine(rect.left, y, rect.right, y,
+            paint(Color.WHITE, 1f).apply { alpha = 34; strokeWidth = maxOf(1f, h * 0.002f) })
+        var y = rowsTop
+        rowLine(y)
+        fitText(c, "Batter", rect.left + pad, y + rowH * 0.68f, w * 0.3f, Color.WHITE, fs)
+        listOf("R", "B", "4s", "6s").forEachIndexed { i, t ->
+            fitText(c, t, numCx[i], y + rowH * 0.68f, colW * 0.9f, Color.WHITE, fs, Paint.Align.CENTER)
         }
-        var y = tableTop + colHeadH
+        y += rowH
         if (batted.isEmpty()) {
-            fitText(c, "-", rect.left + pad, y + rowH * 0.68f, w * 0.2f, Color.WHITE, fs)
+            rowLine(y)
+            fitText(c, "-", rect.left + pad, y + rowH * 0.68f, w * 0.3f, Color.WHITE, fs)
             y += rowH
         }
-        batted.forEachIndexed { i, bt ->
-            if (i % 2 == 0) c.drawRect(rect.left + pad * 0.4f, y, batRight, y + rowH,
-                paint(pal.rowA, 1f))
-            c.drawLine(rect.left + pad * 0.4f, y + rowH, batRight, y + rowH,
-                paint(pal.muted, 1f).apply { alpha = 90 })
-            val base = y + rowH * 0.68f
+        batted.forEach { bt ->
+            rowLine(y)
             val notOut = bt.status.contains("not out", true)
+            val nameY = if (bt.status.isNotBlank()) y + rowH * 0.46f else y + rowH * 0.68f
             fitText(c, bt.name.ifBlank { "-" } + if (notOut) " *" else "",
-                rect.left + pad, base, w * 0.180f, Color.WHITE, fs)
-            fitText(c, bt.status.ifBlank { "-" }, rect.left + w * 0.205f, base,
-                w * 0.195f, if (notOut) pal.secondary else Color.rgb(230, 236, 245),
-                fs * 0.94f, bold = notOut)
-            val r = bt.runs.toIntOrNull(); val balls = bt.balls.toIntOrNull()
-            val sr = if (r != null && balls != null && balls > 0)
-                String.format(Locale.US, "%.2f", r * 100.0 / balls) else "-"
-            listOf(bt.runs, bt.balls, bt.fours, bt.sixes, sr)
-                .forEachIndexed { j, v ->
-                    fitText(c, v.ifBlank { "-" }, rect.left + w * numX[j], base,
-                        w * 0.045f, Color.WHITE, fs, Paint.Align.CENTER)
-                }
+                rect.left + pad, nameY, w * 0.52f, Color.WHITE, fs)
+            if (bt.status.isNotBlank())
+                fitText(c, bt.status, rect.left + pad, y + rowH * 0.84f, w * 0.52f,
+                    if (notOut) pal.accent else pal.muted, fs * 0.72f, bold = notOut)
+            listOf(bt.runs, bt.balls, bt.fours, bt.sixes).forEachIndexed { i, v ->
+                fitText(c, v.ifBlank { "-" }, numCx[i], y + rowH * 0.68f,
+                    colW * 0.9f, Color.WHITE, fs, Paint.Align.CENTER)
+            }
             y += rowH
         }
-        // bowling box daayein corner me
-        val box = RectF(rect.left + w * 0.685f, tableTop,
-            rect.right - pad * 0.6f, tableBottom)
-        c.drawRoundRect(box, h * 0.025f, h * 0.025f, paint(pal.rowB, 1f))
-        c.drawRoundRect(box, h * 0.025f, h * 0.025f,
-            paint(pal.muted, 1f).apply {
-                style = Paint.Style.STROKE; strokeWidth = h * 0.0028f; alpha = 170 })
-        val bPad = box.width() * 0.045f
-        val bHeadH = colHeadH
-        fitText(c, "BOWLING", box.left + bPad, box.top + bHeadH * 0.70f,
-            box.width() * 0.4f, pal.secondary, bHeadH * 0.48f)
-        val bNumX = listOf(0.70f, 0.83f, 0.95f)
-        listOf("O", "R", "W").forEachIndexed { i, label ->
-            fitText(c, label, box.left + box.width() * bNumX[i],
-                box.top + bHeadH * 0.70f, box.width() * 0.10f,
-                pal.muted, bHeadH * 0.48f, Paint.Align.CENTER)
-        }
-        var by = box.top + bHeadH
-        val bRowH = min(rowH, (box.bottom - by) / maxOf(1, bowlers.size))
-        if (bowlers.isEmpty()) {
-            fitText(c, "-", box.left + bPad, by + bRowH * 0.68f,
-                box.width() * 0.5f, Color.WHITE, fs)
-        }
-        bowlers.forEach { bw ->
-            c.drawLine(box.left + bPad * 0.5f, by + bRowH,
-                box.right - bPad * 0.5f, by + bRowH,
-                paint(pal.muted, 1f).apply { alpha = 90 })
-            val base = by + bRowH * 0.68f
-            fitText(c, bw.name.ifBlank { "-" }, box.left + bPad, base,
-                box.width() * 0.58f, Color.WHITE, fs)
-            listOf(bw.overs, bw.runs, bw.wickets).forEachIndexed { j, v ->
-                fitText(c, v.ifBlank { "-" }, box.left + box.width() * bNumX[j],
-                    base, box.width() * 0.11f, Color.WHITE, fs, Paint.Align.CENTER)
-            }
-            by += bRowH
-        }
-        // neeche: Extras / Total / Run Rate, Yet To Bat, Fall Of Wickets
-        var fy = tableBottom + h * 0.014f
-        val lineH = h * 0.062f; val fFs = lineH * 0.50f
-        fun footLine(label: String, value: String) {
-            fitText(c, label, rect.left + pad, fy + lineH * 0.68f,
-                w * 0.14f, pal.secondary, fFs)
-            fitText(c, value, rect.left + w * 0.165f, fy + lineH * 0.68f,
-                w * 0.80f, Color.WHITE, fFs)
+        var fy = tableBottom
+        val lineH = h * 0.058f; val fFs = lineH * 0.52f
+        fun foot(label: String, value: String) {
+            rowLine(fy)
+            fitText(c, label, rect.left + pad, fy + lineH * 0.68f, w * 0.20f, pal.accent, fFs)
+            fitText(c, value, rect.left + w * 0.225f, fy + lineH * 0.68f, w * 0.75f, Color.WHITE, fFs)
             fy += lineH
         }
-        val extrasTxt = buildString {
+        foot("Extras", buildString {
             append(if (started) "${s.extras}" else "-")
             if (data.extrasDetail.isNotBlank()) append(" (${data.extrasDetail})")
-            append("      Total ")
-            append(if (started) "${s.runs}/${s.wickets}" else "-")
-            append("      Run Rate ")
-            append(if (started && s.legalBalls > 0)
-                String.format(Locale.US, "%.2f", s.crr) else "-")
-            if (s.isChase) append("      Need ${s.runsNeeded} off ${s.ballsLeft} balls")
-        }
-        footLine("Extras", extrasTxt)
-        // Naam na mile hon to "-" — fake naam kabhi nahi.
-        footLine("Yet To Bat",
-            if (yetNames.isNotEmpty()) yetNames.joinToString("  •  ")
-            else "-")
-        if (fows.isNotEmpty())
-            footLine("Fall Of Wickets", fows.joinToString("    ") {
-                "${it.score.ifBlank { "-" }} (${it.over.ifBlank { "-" }})" })
-        val border = paint(yellow, 1f).apply {
-            style = Paint.Style.STROKE; strokeWidth = h * 0.0032f
-        }
-        c.drawRoundRect(rect, h * 0.035f, h * 0.035f, border)
+            append("   Total "); append(if (started) "${s.runs}/${s.wickets}" else "-")
+            append("   Run Rate ")
+            append(if (started && s.legalBalls > 0) String.format(Locale.US, "%.2f", s.crr) else "-")
+            if (s.isChase) append("   Need ${s.runsNeeded} off ${s.ballsLeft} balls")
+        })
+        if (bowlers.isNotEmpty()) foot("Bowling", bowlers.joinToString("   ") {
+            "${it.name.ifBlank { "-" }} ${it.wickets.ifBlank { "-" }}/${it.runs.ifBlank { "-" }} (${it.overs.ifBlank { "-" }})"
+        })
+        if (yetNames.isNotEmpty()) foot("Yet To Bat", yetNames.joinToString("  •  "))
+        if (fows.isNotEmpty()) foot("Fall Of Wickets", fows.joinToString("    ") {
+            "${it.score.ifBlank { "-" }} (${it.over.ifBlank { "-" }})" })
+        c.drawRoundRect(rect, radius, radius, paint(pal.accent, 1f).apply {
+            style = Paint.Style.STROKE; strokeWidth = maxOf(2f, w * 0.0018f) })
     }
 
     /** Small preview thumbnail of a theme's strip for the templates picker. */
-    fun renderThumbnail(theme: StripTheme, width: Int = 640, height: Int = 150): Bitmap {
-        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        c.drawRect(0f, 0f, width.toFloat(), height * 0.55f, paint(Color.rgb(24, 58, 110), 1f))
-        c.drawRect(0f, height * 0.55f, width.toFloat(), height.toFloat(), paint(Color.rgb(28, 120, 58), 1f))
-        val sample = ScoreState(
-            teamName = "JASAI", opponentName = "SIYANI", runs = 87, wickets = 3,
-            legalBalls = 32, extras = 5, totalOvers = 10, target = 122,
-            batter1 = Batter("Yash Rathore", 8, 3), batter2 = Batter("Vikram Singh", 32, 12),
-            bowler = Bowler("Mohit Joshi", 17, 1, 8),
-            thisOver = mutableListOf("4", "1"),
-            opponentRuns = 121, opponentWickets = 6
-        )
-        val stripH = height * 0.34f
-        drawStrip(c, RectF(width * 0.02f, height - stripH - height * 0.06f,
-            width * 0.98f, height - height * 0.06f), sample, theme)
-        return bmp
-    }
+
 }
