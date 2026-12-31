@@ -9,10 +9,11 @@
         <item name="android:alertDialogTheme">@style/Theme.CricCast.Dialog</item>
         <item name="android:popupMenuStyle">@style/Theme.CricCast.Popup</item>
     </style>
-    <!-- v4.6: koi safed page/panel nahi — har dialog navy + peela -->
+    <!-- v8.9: har popup professional navy, peeli kinari, gol kone -->
     <style name="Theme.CricCast.Dialog" parent="android:Theme.Material.Dialog.Alert">
-        <item name="android:windowBackground">#08192F</item>
+        <item name="android:windowBackground">@drawable/dialog_background</item>
         <item name="android:colorBackground">#08192F</item>
+        <item name="android:windowElevation">12dp</item>
         <item name="android:textColorPrimary">#FFFFFF</item>
         <item name="android:textColorSecondary">#C9D6E4</item>
         <item name="android:colorAccent">#FFC619</item>
@@ -24,7 +25,7 @@
         <item name="android:textStyle">bold</item>
     </style>
     <style name="Theme.CricCast.Popup" parent="android:Widget.Material.PopupMenu">
-        <item name="android:popupBackground">#08192F</item>
+        <item name="android:popupBackground">@drawable/popup_background</item>
         <item name="android:textColorPrimary">#FFFFFF</item>
     </style>
     <!-- Splash: Royal purple window so there is no colour flash before it draws. -->

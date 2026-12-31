@@ -60,7 +60,6 @@ import android.os.Environment
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
-import android.widget.Toast
 import android.widget.PopupWindow
 import com.pedro.common.ConnectChecker
 import com.pedro.encoder.input.gl.render.filters.`object`.ImageObjectFilterRender
@@ -167,6 +166,7 @@ class MainActivity : Activity(), ConnectChecker {
     private var liveMode = false
     private var highlightsOpen = false // v5.4 Gallery/Highlights page
     private var profileOpen = false // v6.29 professional Profile page
+    private var privacyOpen = false // v9.8 full Privacy Policy page
     private var pendingStart = false
     private var pendingLiveEntry = false
     private var pendingEntryStartStream = true // false = PREVIEW ONLY entry
@@ -180,7 +180,7 @@ class MainActivity : Activity(), ConnectChecker {
     private var updatingFields = false
     // v3.5 live setup / thumbnail; v5.6: 3 naye thumbnail design
     private var thumbnailMode = "auto" // auto | custom | none
-    private var thumbnailDesign = 0 // 0 Helmet VS | 1 Trophy VS | 2 Player VS
+    private var thumbnailDesign = 0 // 0 Helmet VS | 1 Batsman VS | 2 Trophy VS (v9.7)
     private var selectedThumbnail: Bitmap? = null
     // v5.6 live setup: title / tournament / description / privacy / monetization
     private var liveTitle = ""
@@ -196,14 +196,13 @@ class MainActivity : Activity(), ConnectChecker {
     // (PNG strip) number 1 aur app khulte hi yahi lagi hoti hai,
     // baad me Design se badal sakte hain.
     private var stripDesign = StripRenderer.DEFAULT_STRIP_DESIGN
-    // v6.68: Askar ka final score-strip HTML code (assets me
-    // byte-to-byte waisa hi) WebView me render hota hai; sirf
-    // score data JS se jodte hain, design bilkul nahi badalta.
-    private var finalStripWebView: WebView? = null
-    private var finalStripReady = false
-    private var finalStripPreviewCaptured = false
-    private var finalStripSignature = ""
-    private var finalStripCaptureSeq = 0L
+    // v9.4: Askar ki nayi strip 2 file criccast-strip_18_81jf (1920x130) assets me
+    // byte-to-byte waisi hi WebView me render hoti hai; sirf
+    // asal score data updateStrip() se jodte hain.
+    private var blueStripWebView: WebView? = null
+    private var blueStripReady = false
+    private var blueStripSignature = ""
+    private var blueStripCaptureSeq = 0L
     private var setupThumbnailPreview: ImageView? = null
     private var setupThumbnailStatus: TextView? = null
     // v6.24 (Askar): Title sheet seedha phone (portrait) par khulti
@@ -215,6 +214,14 @@ class MainActivity : Activity(), ConnectChecker {
     private var chMatch: CricHeroes.ResolvedMatch? = null
     private var chConnected = false
     private var chPollCount = 0
+    // v10.0 (Askar): ek match, ek team naam stable. Pakki
+    // pehchan wala batting team lock; guess wala route naam
+    // nahi badlega. Nayi pari par hi lock khulega.
+    private var lockedTeamName = ""
+    private var lockedOpponentName = ""
+    private var lockedTeamInnings = 0
+    private var chDetailTabIdx = 0
+    private var chOnDetailTab = false
     private var lastChScoreAt = 0L // last time the SCORE VALUE changed
     private var lastChCheckAt = 0L // last successful fresh check
     private var chFailStreak = 0
@@ -319,6 +326,32 @@ class MainActivity : Activity(), ConnectChecker {
             attachChWebView(wv)
             extractChScore()
             val now = System.currentTimeMillis()
+            // v10.0: score aa gaya par batsman/bowler/this-over
+            // khali hain to page ko scorecard/commentary/summary
+            // ghumao — live page par detail na mile to wahi atka
+            // rehta tha. Detail milte hi live page par wapas.
+            val detailMissing = state.scoreStarted &&
+                (state.batter1.name.isBlank() ||
+                    state.batter2.name.isBlank() ||
+                    state.bowler.name.isBlank() ||
+                    state.thisOver.isEmpty())
+            if (detailMissing && now - chPageLoadedAt > 7_000 &&
+                now - lastChReloadAt > 9_000 &&
+                now - chConnectAt > 7_000) {
+                val tabs = listOf(match.scorecardTabUrl,
+                    match.commentaryUrl, match.summaryUrl,
+                    match.liveUrl)
+                lastChReloadAt = now; chPageLoadedAt = now
+                chOnDetailTab = true
+                wv.loadUrl(tabs[chDetailTabIdx % tabs.size] +
+                    "?_cc=" + now)
+                chDetailTabIdx++
+            } else if (!detailMissing && chOnDetailTab &&
+                now - lastChReloadAt > 9_000) {
+                chOnDetailTab = false
+                lastChReloadAt = now; chPageLoadedAt = now
+                wv.loadUrl(match.liveUrl + "?_cc=" + now)
+            }
             if (lastChScoreAt == 0L && now - chPageLoadedAt > 25_000 &&
                 now - chConnectAt > 25_000 && now - lastChReloadAt > 25_000) {
                 chTabFlip = !chTabFlip
@@ -986,10 +1019,10 @@ class MainActivity : Activity(), ConnectChecker {
         val connected = (prefs().getString("yt_channel", "") ?: "").isNotBlank() &&
             (prefs().getString("yt_refresh", "") ?: "").isNotBlank()
         AlertDialog.Builder(this, R.style.Theme_CricCast_Dialog)
-            .setTitle("YouTube connect karo")
+            .setTitle("Connect YouTube")
             .setMessage(if (connected)
-                "YouTube ON karo, phir GO LIVE chalega."
-                else "Pehle YouTube connect karo, phir GO LIVE chalega.")
+                "Turn on YouTube, then GO LIVE will work."
+                else "Connect YouTube first, then GO LIVE will work.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton(if (connected) "Home" else "Connect") { _, _ ->
                 if (fromLive) exitLiveToHome() else buildHomeUi()
@@ -1070,8 +1103,8 @@ class MainActivity : Activity(), ConnectChecker {
         }
         box.addView(listBox)
         val note = label(
-            "One phone, one camera live. Tap CONNECT — camera joins " +
-                "the same live, no new live is created.",
+            "One phone, one camera live. CONNECT joins the same " +
+                "live. END ends that live on YouTube.",
             13f, Color.rgb(52, 211, 153), bold = false)
             .apply { setPadding(0, dp(10), 0, 0) }
         box.addView(note)
@@ -1082,7 +1115,8 @@ class MainActivity : Activity(), ConnectChecker {
             "%02d:%02d:%02d", sec / 3600, (sec % 3600) / 60, sec % 60)
         fun liveCard(index: Int, title: String, sub: String,
                      timer: String, isThisPhone: Boolean,
-                     onConnect: () -> Unit) {
+                     onConnect: () -> Unit,
+                     onEnd: (LinearLayout, Button, Button) -> Unit) {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 background = rounded(insetBg,
@@ -1124,7 +1158,15 @@ class MainActivity : Activity(), ConnectChecker {
             texts.addView(label(sub, 13f, Color.rgb(180, 198, 214),
                 bold = false).apply { setPadding(0, dp(2), 0, 0) })
             mid.addView(texts)
-            mid.addView(Button(this).apply {
+            // v9.5 (Askar): CONNECT ke sath END bhi — END upar
+            // CONNECT, neeche laal END, dono ek hi chaudi ke.
+            val actions = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    dp(118), LinearLayout.LayoutParams.WRAP_CONTENT)
+                    .apply { marginStart = dp(10) }
+            }
+            val connectBtn = Button(this).apply {
                 text = "CONNECT ›"; textSize = 14f; typeface = fontBold
                 isAllCaps = false
                 if (isThisPhone) {
@@ -1134,12 +1176,26 @@ class MainActivity : Activity(), ConnectChecker {
                     setTextColor(yellow)
                     background = rounded(Color.TRANSPARENT, yellow, 12)
                 }
-                setPadding(dp(14), 0, dp(14), 0)
+                setPadding(dp(6), 0, dp(6), 0)
                 layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, dp(46))
-                    .apply { marginStart = dp(10) }
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(44))
                 setOnClickListener { onConnect() }
-            })
+            }
+            val endBtn = Button(this).apply {
+                text = "END"; textSize = 14f; typeface = fontBold
+                isAllCaps = false
+                setTextColor(Color.rgb(248, 80, 80))
+                background = rounded(Color.TRANSPARENT,
+                    Color.rgb(225, 29, 72), 12)
+                setPadding(dp(6), 0, dp(6), 0)
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(44))
+                    .apply { topMargin = dp(8) }
+            }
+            endBtn.setOnClickListener { onEnd(card, connectBtn, endBtn) }
+            actions.addView(connectBtn)
+            actions.addView(endBtn)
+            mid.addView(actions)
             card.addView(mid)
             listBox.addView(card)
         }
@@ -1147,6 +1203,89 @@ class MainActivity : Activity(), ConnectChecker {
             listBox.addView(label(msg, 15f,
                 Color.rgb(180, 198, 214), bold = false)
                 .apply { setPadding(0, dp(6), 0, dp(6)) })
+        }
+        // v9.5: END par pehle English confirm — galti se dabne
+        // par live band nahi hogi. Confirm ke baad hi asal kaam.
+        fun confirmEnd(title: String, message: String,
+                       action: () -> Unit) {
+            AlertDialog.Builder(this, R.style.Theme_CricCast_Dialog)
+                .setTitle("End this live?")
+                .setMessage(title + "\n\n" + message)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("End live") { _, _ -> action() }
+                .show()
+        }
+        // Is phone ki chalti live END: pehle YouTube token taza
+        // (taaki band hone par complete asal me jaye), phir wahi
+        // THANKS FOR WATCHING wala end flow jo live screen ke
+        // END se chalta hai — camera stream band, YouTube live
+        // complete, home. Manual-key live par bhi yahi.
+        fun endThisPhoneLive() {
+            dialog.dismiss()
+            toast("Ending live…")
+            thread {
+                if (ytBroadcastId.isNotBlank()) {
+                    try {
+                        ytAccessToken =
+                            YouTubeLive.refreshAccessTokenAuto(
+                                prefs().getString("yt_client_id", "") ?: "",
+                                prefs().getString("yt_client_secret", "")
+                                    ?: "",
+                                prefs().getBoolean(
+                                    "yt_auth_via_server", false),
+                                prefs().getString("yt_refresh", "") ?: "")
+                    } catch (_: Exception) {
+                        // Token taza na ho to bhi stream band hoga;
+                        // YouTube auto-stop se live band ho jayegi.
+                    }
+                }
+                runOnUiThread {
+                    if (isFinishing || isDestroyed) return@runOnUiThread
+                    if ((::camera.isInitialized && camera.isStreaming) ||
+                        streamStarting) showEndAnimationThenStop()
+                    else onStreamStopped("")
+                }
+            }
+        }
+        // Dusri channel live END: YouTube API se asal band/remove,
+        // safal ho tabhi card list se hate. Na ho to card wapas
+        // chalu aur saaf English message — jhootha ended nahi.
+        fun endChannelLive(live: YouTubeLive.ChannelLive,
+                           card: LinearLayout,
+                           connectBtn: Button, endBtn: Button) {
+            connectBtn.isEnabled = false
+            endBtn.isEnabled = false
+            endBtn.text = "ENDING…"
+            thread {
+                var ok = false
+                try {
+                    val access = YouTubeLive.refreshAccessTokenAuto(
+                        prefs().getString("yt_client_id", "") ?: "",
+                        prefs().getString("yt_client_secret", "") ?: "",
+                        prefs().getBoolean("yt_auth_via_server", false),
+                        prefs().getString("yt_refresh", "") ?: "")
+                    ytAccessToken = access
+                    YouTubeLive.endBroadcast(access, live.broadcastId,
+                        live.lifeCycleStatus)
+                    ok = true
+                } catch (_: Exception) { ok = false }
+                runOnUiThread {
+                    if (ok) {
+                        listBox.removeView(card)
+                        toast("Live ended")
+                        if (listBox.childCount == 0)
+                            emptyLine("No live on your channel " +
+                                "right now. Start GO LIVE — " +
+                                "it will show here.")
+                    } else {
+                        connectBtn.isEnabled = true
+                        endBtn.isEnabled = true
+                        endBtn.text = "END"
+                        toast("Could not end live. " +
+                            "Check net and retry.")
+                    }
+                }
+            }
         }
 
         val thisPhoneLive = liveInBackground && isLiveSessionActive()
@@ -1187,9 +1326,17 @@ class MainActivity : Activity(), ConnectChecker {
                         liveCard(index++,
                             liveTitle.ifBlank { "This phone live" },
                             "This phone · Manual stream key",
-                            fmtTimer(sec), true) {
-                            dialog.dismiss(); resumeLiveScreen()
-                        }
+                            fmtTimer(sec), true,
+                            onConnect = {
+                                dialog.dismiss(); resumeLiveScreen()
+                            },
+                            onEnd = { _, _, _ ->
+                                confirmEnd(
+                                    liveTitle.ifBlank {
+                                        "This phone live" },
+                                    "This phone live will end now."
+                                ) { endThisPhoneLive() }
+                            })
                     }
                     for (live in lives) {
                         val isThis = thisPhoneLive &&
@@ -1212,9 +1359,34 @@ class MainActivity : Activity(), ConnectChecker {
                                 (if (isThis) " · This phone"
                                  else if (stateWord.isNotBlank())
                                      " · $stateWord" else ""),
-                            timer, isThis) {
-                            connectToChannelLive(live, dialog)
-                        }
+                            timer, isThis,
+                            onConnect = {
+                                connectToChannelLive(live, dialog)
+                            },
+                            onEnd = { card, connectBtn, endBtn ->
+                                if (isThis) {
+                                    confirmEnd(live.title,
+                                        "This phone live will " +
+                                            "end on YouTube now."
+                                    ) { endThisPhoneLive() }
+                                } else {
+                                    val started = live.lifeCycleStatus in
+                                        setOf("live", "liveStarting",
+                                            "testing", "testStarting")
+                                    confirmEnd(live.title,
+                                        if (started)
+                                            "This live will end " +
+                                                "on YouTube now."
+                                        else
+                                            "This live has not " +
+                                                "started. It will be " +
+                                                "removed from YouTube."
+                                    ) {
+                                        endChannelLive(live, card,
+                                            connectBtn, endBtn)
+                                    }
+                                }
+                            })
                     }
                     if (index == 0) {
                         emptyLine(
@@ -1483,9 +1655,9 @@ class MainActivity : Activity(), ConnectChecker {
         // v6.2: professional photo thumbnail design background
         try {
             ThumbnailRenderer.backgrounds = listOf(
-                BitmapFactory.decodeResource(resources, R.drawable.thumb_helmet),
-                BitmapFactory.decodeResource(resources, R.drawable.thumb_player),
-                BitmapFactory.decodeResource(resources, R.drawable.thumb_shield))
+                BitmapFactory.decodeResource(resources, R.drawable.thumb_helmet_v97),
+                BitmapFactory.decodeResource(resources, R.drawable.thumb_batsman_v97),
+                BitmapFactory.decodeResource(resources, R.drawable.thumb_trophy_v97))
             // v6.24: thumbnail par team naam usi ke matching font me
             // (condensed extra-bold italic, LIVE CRICKET jaisa)
             ThumbnailRenderer.nameTypeface = try {
@@ -1504,9 +1676,9 @@ class MainActivity : Activity(), ConnectChecker {
             // v6.27 (Askar): naam/mobile login page hata diya —
             // app seedha home khulta hai, kuch bharna nahi padta.
             buildHomeUi() // camera stays OFF on home; starts only on GO LIVE
-            // Final strip pehle se taiyaar rakho taaki preview/live
-            // khulte hi design dikhe, sample score live me na aaye.
-            window.decorView.post { ensureFinalStripWebView() }
+            // Strip 2 pehle se taiyaar rakho taaki Design page,
+            // preview aur live me asal score ya khali strip dikhe.
+            window.decorView.post { ensureBlueStripWebView() }
             UserTracking.register(this, currentVersionName())
         } catch (e: Throwable) {
             // v2.8: never die on open (catch Error too, e.g. OOM) — minimal home.
@@ -1706,7 +1878,7 @@ class MainActivity : Activity(), ConnectChecker {
         chPollRunning = false
         chHandler.removeCallbacks(chPoll)
         chWebView?.destroy()
-        finalStripWebView?.destroy()
+        blueStripWebView?.destroy()
         if (::camera.isInitialized) {
             if (camera.isRecording) try { camera.stopRecord() } catch (_: Exception) {}
             if (camera.isStreaming) camera.stopStream()
@@ -1803,7 +1975,7 @@ class MainActivity : Activity(), ConnectChecker {
             return
         }
         detectCardEvents()
-        if (stripDesign == 9 || stripDesign == 11) updateFinalStripData()
+        if (stripDesign == 19) updateBlueStripData()
         val nowMs = System.currentTimeMillis()
         val cards = buildPlayerCards()
         val scorecardData = buildScorecard()
@@ -1817,7 +1989,7 @@ class MainActivity : Activity(), ConnectChecker {
         // wahi bitmap dobara bana-kar setImage karne se strip
         // jhapakti thi. Ab content badle tabhi naya bitmap —
         // score, card, event animation (progress bucket),
-        // result band ki 10-sec expiry aur final-strip bitmap
+        // result band ki 10-sec expiry aur strip 2 bitmap
         // sab key me hain, isliye asal badlav kabhi rukega nahi.
         // v7.4: overlay HTML bitmap ab strip ko dhakta nahi —
         // native strip/scorecard hi render hoga (StripRenderer),
@@ -1830,7 +2002,7 @@ class MainActivity : Activity(), ConnectChecker {
             state.toString(), cards.toString(),
             scorecardData.toString(), evText, eventSub,
             eventColor, (evProgress * 30).toInt(), resultVisible,
-            System.identityHashCode(StripRenderer.finalStripBitmap)
+            System.identityHashCode(StripRenderer.blueStripBitmap)
         ).joinToString("|")
         if (overlayKey == lastOverlayKey) return
         lastOverlayKey = overlayKey
@@ -1854,32 +2026,17 @@ class MainActivity : Activity(), ConnectChecker {
     }
 
 
-    // ---------- v6.68 Final Score Strip (Askar ka final code) ----------
-    // Assets wala score-strip-final.html byte-to-byte waisa hi hai.
-    // Wrapper sirf viewport/background ke liye hai; strip ka HTML,
-    // CSS, color, size aur border bilkul change nahi hota. Neeche
-    // JS sirf live score data ids me bharta hai.
+    // ---------- v9.4 Strip 2 (Askar ki nayi 1920x130 file) ----------
+    // Purani strip 2 file/code hata diya, nayi file exact hai.
+    // Assets wali criccast-strip-blue.html byte-to-byte waisi
+    // hi hai; design, rang, size ya jagah nahi badalti. Neeche
+    // sirf asal live score file ke updateStrip() ko milta hai.
 
-    // ---------- v7.3 Askar overlay file (strip/card/event) ----------
-    // File assets me byte-to-byte; JS ko asal live data milta hai,
-    // sample/demo data nahi. Theme chuni strip se: 1 Default,
-    // 2 Final, 3 Purple, 4 Black-Red, 5 Green.
-
-
-
-    private fun ensureFinalStripWebView() {
-        if (finalStripWebView != null) return
+    private fun ensureBlueStripWebView() {
+        if (blueStripWebView != null) return
         try {
-            val html = assets.open("score-strip-final.html")
-                .bufferedReader(Charsets.UTF_8).use { it.readText() }
-            val page = "<!DOCTYPE html><html><head><meta charset=\"utf-8\">" +
-                "<meta name=\"viewport\" content=\"width=1280,height=720," +
-                "initial-scale=1,user-scalable=no\">" +
-                "<style>html,body{margin:0;padding:0;background:transparent;" +
-                "overflow:hidden;width:1280px;height:720px}</style></head><body>" +
-                html + "</body></html>"
             val wv = WebView(this).apply {
-                layoutParams = FrameLayout.LayoutParams(1280, 720)
+                layoutParams = FrameLayout.LayoutParams(1920, 130)
                 setBackgroundColor(Color.TRANSPARENT)
                 alpha = 1f
                 visibility = View.VISIBLE
@@ -1890,274 +2047,121 @@ class MainActivity : Activity(), ConnectChecker {
                 settings.domStorageEnabled = false
                 settings.useWideViewPort = true
                 settings.loadWithOverviewMode = false
-                // v6.69: density scale se strip frame ke beech me
-                // chhoti padti thi aur preview crop blank aata tha.
-                // 1280 CSS px = 1280 device px rakho.
+                // 1920 CSS px = 1920 device px, file ka size exact.
                 setInitialScale((100f /
                     resources.displayMetrics.density).toInt()
                     .coerceAtLeast(1))
                 settings.textZoom = 100
                 webViewClient = object : WebViewClient() {
                     override fun onPageFinished(view: WebView?, url: String?) {
-                        finalStripReady = true
-                        // v6.74 (Askar): overs run ke niche chota,
-                        // upar wala batsman naam thoda bada.
-                        // v6.73: batsman/bowler naam bade,
-                        // dono batsman ke beech jagah, team run
-                        // halka niche. Design baki waisa hi; asal
-                        // HTML file byte-to-byte wahi hai, ye sirf
-                        // text size/position hai.
-                        view?.evaluateJavascript(
-                            "(function(){if(!document.getElementById('v678')){" +
-                            "var st=document.createElement('style');st.id='v678';" +
-                            "st.textContent='#bat1{font-size:19px;line-height:1.15}" +
-                            "#bat2{font-size:19px;line-height:1.15;margin-left:-12px}" +
-                            "#bat1{margin-bottom:8px}" +
-                            "#bowler{font-size:19px;line-height:1.15;margin-bottom:5px}" +
-                            "#bowlFig{font-size:16px;text-align:center}#bowler{text-align:center}#scoreStrip .players>div:last-child{text-align:center}" +
-                            "#score{display:inline-block;transform:translateY(3px);font-size:34px}" +
-                            "#scoreStrip .score small{display:block;transform:translateY(6px);font-size:9px}" +
-                            "#scoreStrip #overs{font-size:15px}#scoreStrip .team{flex-basis:21%}#scoreStrip .score{flex-basis:13%}#scoreStrip .thisover{flex-basis:15%}#scoreStrip .needoff{flex-basis:15%}';" +
-                            "document.head.appendChild(st);}})();", null)
-                        // v6.72: preview sample me bhi short name box dikhe.
-                        view?.evaluateJavascript(
-                            "(function(){var e=document.getElementById('teamName');" +
-                            "if(e&&e.textContent=='MARUDI'){e.innerHTML='';" +
-                            "var b=document.createElement('span');b.textContent='MA';" +
-                            "b.style.cssText='display:inline-block;border:2px solid rgba(255,255,255,.9);border-radius:6px;padding:1px 7px;margin-right:8px;font-size:17px;vertical-align:middle';" +
-                            "e.appendChild(b);var n=document.createElement('span');" +
-                            "n.textContent='MARUDI';e.appendChild(n);}})();", null)
-                        // Pehle code wala sample preview ke liye capture,
-                        // fir turant asal live data lagao.
-                        captureFinalStripBitmap(preview = true) {
-                            updateFinalStripData(force = true)
-                        }
+                        blueStripReady = true
+                        blueStripSignature = ""
+                        updateBlueStripData(force = true)
                     }
                 }
             }
-            finalStripWebView = wv
+            blueStripWebView = wv
             // UI ke peeche, par attached/visible taaki render na ruke.
             val decor = window.decorView as? android.view.ViewGroup
             decor?.addView(wv, 0)
             wv.measure(
-                View.MeasureSpec.makeMeasureSpec(1280, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY))
-            wv.layout(0, 0, 1280, 720)
-            wv.loadDataWithBaseURL(
-                "file:///android_asset/", page, "text/html", "UTF-8", null)
+                View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(130, View.MeasureSpec.EXACTLY))
+            wv.layout(0, 0, 1920, 130)
+            wv.loadUrl("file:///android_asset/criccast-strip-blue.html")
         } catch (_: Exception) {
-            finalStripWebView = null
-            finalStripReady = false
+            blueStripWebView = null
+            blueStripReady = false
         }
     }
 
-    private fun finalBatterText(bat: Batter, striker: Boolean): String {
-        // v6.71 (Askar screenshot): naam mil gaya ho to figures
-        // na milein tab bhi naam dikhega — pehle poora "-"
-        // aa jata tha aur batsman gayab lagta tha.
-        if (!state.scoreStarted || bat.name.isBlank()) return "-"
-        val name = bat.name.trim().uppercase(Locale.ROOT)
-        val short = if (name.length <= 12) name else {
-            val words = name.split(Regex("\\s+")).filter { it.isNotEmpty() }
-            if (words.size < 2) name
-            else words.first().take(1) + ". " + words.last()
+    /** Strip 2 me jane wala asal data, nayi file ke fields me;
+     *  na mile to khali/"-", sample nahi. */
+    private fun updateBlueStripData(force: Boolean = false) {
+        val wv = blueStripWebView ?: run {
+            ensureBlueStripWebView(); return
         }
-        val fig = if (bat.runs < 0 || bat.balls < 0) "-"
-            else "${bat.runs} (${bat.balls})"
-        return short + (if (striker) " *  " else "  ") + fig
-    }
-
-    /** Final strip me jane wala asal data; na mile to "-", fake nahi. */
-    private fun updateFinalStripData(force: Boolean = false) {
-        val wv = finalStripWebView ?: run {
-            ensureFinalStripWebView(); return
-        }
-        if (!finalStripReady || !finalStripPreviewCaptured) return
+        if (!blueStripReady) return
         val started = state.scoreStarted
-        // v6.71 (Askar): short name bhi aaye — DESI BOYS par
-        // "DB DESI BOYS". Design/code bilkul waisa hi, sirf
-        // teamName wala text hai.
-        // v6.72 (Askar): team naam ke aage chhota box, box me
-        // short naam (DESI BOYS -> [DB] DESI BOYS). Design waisa
-        // hi, sirf ye box joda hai.
-        val fullTeam = if (started) state.teamName.trim()
-            .uppercase(Locale.ROOT).ifBlank { "-" } else "-"
-        val teamWords = fullTeam.split(Regex("\\s+"))
+        val team = if (started) state.teamName.trim()
+            .uppercase(Locale.ROOT) else ""
+        val teamWords = team.split(Regex("\\s+"))
             .filter { it.isNotEmpty() }
-        val shortTeam = if (!started || fullTeam == "-") "" else when {
+        val teamShort = if (!started || team.isBlank()) "" else when {
             teamWords.size > 1 && teamWords.last().all { it.isDigit() } ->
                 teamWords.first().take(1) + teamWords.last()
             teamWords.size > 1 ->
                 teamWords.take(3).joinToString("") { it.take(1) }
-            else -> fullTeam.take(2)
+            else -> team.take(2)
         }
-        val team = fullTeam
-        val score = if (started) "${state.runs}/${state.wickets}" else "-"
-        val overs = if (started) state.oversText else "-"
-        val bat1 = finalBatterText(state.striker, true)
-        val bat2 = finalBatterText(state.nonStriker, false)
-        val bowlerRaw = if (started && state.bowler.name.isNotBlank())
-            state.bowler.name.trim().uppercase(Locale.ROOT) else "-"
-        val bowler = if (bowlerRaw.length <= 13) bowlerRaw else {
-            val w = bowlerRaw.split(Regex("\\s+")).filter { it.isNotEmpty() }
-            if (w.size < 2) bowlerRaw else w.first().take(1) + ". " + w.last()
-        }
-        val bowlFig = if (started) state.bowler.figuresText else "-"
-        val balls = (0 until 6).map { i ->
-            val code = if (started) state.thisOver.takeLast(6).getOrNull(i) else null
-            when (code) {
-                null -> ""
-                "0" -> "•"
-                "WD" -> "wd"
-                "NB" -> "nb"
-                else -> code
+        fun batterJson(bat: Batter, striker: Boolean) =
+            org.json.JSONObject().apply {
+                put("name", if (started && bat.name.isNotBlank())
+                    bat.name.trim().uppercase(Locale.ROOT) else "")
+                put("runs", if (started && bat.name.isNotBlank() &&
+                    bat.runs >= 0) bat.runs.toString() else "-")
+                put("balls", if (started && bat.name.isNotBlank() &&
+                    bat.balls >= 0) bat.balls.toString() else "-")
+                put("striker", striker)
             }
+        val data = org.json.JSONObject().apply {
+            put("short", teamShort)
+            put("name", team)
+            put("runs", if (started) state.runs else "")
+            put("wickets", if (started) state.wickets else "")
+            put("overs", if (started) state.oversText else "")
+            put("batters", org.json.JSONArray()
+                .put(batterJson(state.striker, true))
+                .put(batterJson(state.nonStriker, false)))
+            put("bowler", org.json.JSONObject().apply {
+                put("name", if (started && state.bowler.name.isNotBlank())
+                    state.bowler.name.trim().uppercase(Locale.ROOT) else "-")
+                put("figures", if (started) state.bowler.figuresText else "-")
+            })
+            // File 6 gole banati hai; zyada ball aaye to aakhri 6,
+            // gole chhote nahi honge.
+            put("thisOver", org.json.JSONArray(
+                if (started) state.thisOver.takeLast(6) else emptyList<String>()))
+            put("target", if (started && state.isChase) state.target else 0)
+            put("ballsLeft", if (started && state.isChase &&
+                state.totalOversKnown) state.ballsLeft.toString() else "-")
         }
-        // First innings: CRR/PROJ. Second innings: NEED/OFF.
-        val innings = if (state.isChase) 2 else 1
-        val value1: String
-        val value2: String
-        if (!started) {
-            value1 = "-"; value2 = "-"
-        } else if (innings == 2) {
-            value1 = "${state.runsNeeded}"
-            value2 = if (state.totalOversKnown) "${state.ballsLeft}" else "-"
-        } else {
-            value1 = if (state.legalBalls > 0)
-                String.format(Locale.US, "%.2f", state.crr) else "-"
-            value2 = if (state.legalBalls > 0 && state.totalOversKnown)
-                "${state.projected}" else "-"
-        }
-        val signature = listOf(shortTeam, team, score, overs, bat1, bat2, bowler,
-            bowlFig, balls.joinToString(","), "$innings", value1, value2, "$stripDesign")
-            .joinToString("|")
-        if (!force && signature == finalStripSignature) return
-        finalStripSignature = signature
-        fun q(v: String) = org.json.JSONObject.quote(v)
-        val js = """
-            (function(){
-              // v6.73: bade batsman/bowler naam, beech me jagah,
-              // team run halka niche (design baki waisa hi).
-              if(!document.getElementById('v678')){
-                var st=document.createElement('style');st.id='v678';
-                st.textContent='#bat1{font-size:19px;line-height:1.15}#bat2{font-size:19px;line-height:1.15;margin-left:-12px}'+
-                  '#bat1{margin-bottom:8px}'+
-                  '#bowler{font-size:19px;line-height:1.15;margin-bottom:5px}'+
-                  '#bowlFig{font-size:16px;text-align:center}#bowler{text-align:center}#scoreStrip .players>div:last-child{text-align:center}'+
-                  '#score{display:inline-block;transform:translateY(3px);font-size:34px}'+
-                  '#scoreStrip .score small{display:block;transform:translateY(6px);font-size:9px}'+ '#scoreStrip #overs{font-size:15px}#scoreStrip .team{flex-basis:21%}#scoreStrip .score{flex-basis:13%}#scoreStrip .thisover{flex-basis:15%}#scoreStrip .needoff{flex-basis:15%}';
-                document.head.appendChild(st);
-              }
-              function set(id,v){var e=document.getElementById(id);if(e)e.textContent=v;}
-              (function(){
-                var e=document.getElementById('teamName'); if(!e)return;
-                e.innerHTML='';
-                var short=${q(shortTeam)};
-                if(short){
-                  var b=document.createElement('span');
-                  b.textContent=short;
-                  b.style.cssText='display:inline-block;border:2px solid rgba(255,255,255,.9);border-radius:6px;padding:1px 7px;margin-right:8px;font-size:17px;vertical-align:middle';
-                  e.appendChild(b);
-                }
-                var n=document.createElement('span');
-                n.textContent=${q(team)};
-                e.appendChild(n);
-              })();
-              set('score',${q(score)});
-              set('overs',${q(overs)});
-              set('bat1',${q(bat1)});
-              set('bat2',${q(bat2)});
-              set('bowler',${q(bowler)});
-              set('bowlFig',${q(bowlFig)});
-              var balls=${org.json.JSONArray(balls)};
-              var els=document.querySelectorAll('#balls i');
-              for(var i=0;i<els.length;i++){var v=balls[i]||'';els[i].textContent=v;
-                // v6.76 (Askar): This Over me chauka, chhakka
-                // aur wicket lal rang me dikhenge.
-                if(v=='4'||v=='6'||v=='W'||v=='w'){els[i].style.background='#e53935';els[i].style.borderColor='#e53935';els[i].style.color='#fff';}
-                else{els[i].style.background='';els[i].style.borderColor='';els[i].style.color='';}}
-              (function(){var y=document.getElementById('peeliStrip');
-                if(${stripDesign == 11}){if(!y){y=document.createElement('style');y.id='peeliStrip';
-                  y.textContent='#scoreStrip .team{background:linear-gradient(135deg,#ffd400,#ffb300);color:#111}'+
-                  '#scoreStrip .thisover{background:linear-gradient(135deg,#ffd400,#ffb300);color:#111}'+
-                  '#scoreStrip .thisover small{color:#333}'+
-                  '#scoreStrip #balls i{border-color:#111;color:#111}';
-                  document.head.appendChild(y);}}
-                else if(y){y.remove();}})();
-              setInnings($innings,${q(value1)},${q(value2)});
-              // Lamba naam design ke andar hi rahe, kate nahi.
-              // Normal naam par font bilkul code wala hi rehta hai.
-              function textW(e,size){
-                var c=document.createElement('canvas').getContext('2d');
-                var cs=getComputedStyle(e);
-                c.font=cs.fontWeight+' '+size+'px '+cs.fontFamily;
-                return c.measureText(e.textContent).width;
-              }
-              function fit(id,max){
-                var e=document.getElementById(id); if(!e)return;
-                e.style.fontSize='';
-                var size=parseFloat(getComputedStyle(e).fontSize);
-                while(textW(e,size)>max && size>11){
-                  size-=1; e.style.fontSize=size+'px';
-                }
-              }
-              var players=document.querySelector('#scoreStrip .players');
-              var pw=players?players.clientWidth:450;
-              fit('teamName',document.querySelector('#scoreStrip .team').clientWidth-36);
-              // v6.76 (Askar): dono batsman naam ek jitna bada,
-              // bowler naam bhi utna hi. Teeno ek hi size par
-              // rahenge; lamba naam aaye to teeno barabar
-              // chhote honge, koi ek chhota nahi hoga.
-              var ids=['bat1','bat2','bowler'];
-              var maxes=[pw*0.60,pw*0.60,pw*0.36];
-              var size=19;
-              ids.forEach(function(id){var e=document.getElementById(id);if(e)e.style.fontSize='19px';});
-              while(size>13){
-                var ok=true;
-                for(var i=0;i<3;i++){
-                  var e=document.getElementById(ids[i]);
-                  if(e&&textW(e,size)>maxes[i]){ok=false;break;}
-                }
-                if(ok)break;
-                size-=1;
-                ids.forEach(function(id){var e=document.getElementById(id);if(e)e.style.fontSize=size+'px';});
-              }
-            })();
-        """.trimIndent()
+        val signature = data.toString()
+        if (!force && signature == blueStripSignature) return
+        blueStripSignature = signature
+        // Score na aaya ho to file ke jode hue nishan ("/", "Overs",
+        // "()") bhi saaf — strip khali dikhe, sample kabhi nahi.
+        val clean = if (started) "" else
+            "['runs','overs','r0','b0','r1','b1','bowler','fig','c1','c2']" +
+            ".forEach(function(id){document.getElementById(id).textContent='';});"
         try {
-            wv.evaluateJavascript(js) {
-                captureFinalStripBitmap(preview = false) {
+            wv.evaluateJavascript("updateStrip($data);$clean") {
+                captureBlueStripBitmap {
                     if (liveMode || liveInBackground) refreshOverlay()
                 }
             }
         } catch (_: Exception) {}
     }
 
-    private fun captureFinalStripBitmap(preview: Boolean, done: () -> Unit) {
-        val wv = finalStripWebView ?: run { done(); return }
-        val seq = ++finalStripCaptureSeq
+    private fun captureBlueStripBitmap(done: () -> Unit) {
+        val wv = blueStripWebView ?: run { done(); return }
+        val seq = ++blueStripCaptureSeq
         try {
             wv.measure(
-                View.MeasureSpec.makeMeasureSpec(1280, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(720, View.MeasureSpec.EXACTLY))
-            wv.layout(0, 0, 1280, 720)
+                View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(130, View.MeasureSpec.EXACTLY))
+            wv.layout(0, 0, 1920, 130)
             wv.postVisualStateCallback(seq, object : WebView.VisualStateCallback() {
                 override fun onComplete(requestId: Long) {
                     try {
                         val bmp = Bitmap.createBitmap(
-                            1280, 720, Bitmap.Config.ARGB_8888)
+                            1920, 130, Bitmap.Config.ARGB_8888)
                         val canvas = Canvas(bmp)
                         canvas.drawColor(Color.TRANSPARENT,
                             android.graphics.PorterDuff.Mode.CLEAR)
                         wv.draw(canvas)
-                        if (preview) {
-                            StripRenderer.finalStripPreviewBitmap = bmp
-                            finalStripPreviewCaptured = true
-                        } else {
-                            StripRenderer.finalStripBitmap = bmp
-                        }
+                        StripRenderer.blueStripBitmap = bmp
                     } catch (_: Exception) {}
-                    if (preview) finalStripPreviewCaptured = true
                     done()
                 }
             })
@@ -2672,7 +2676,8 @@ class MainActivity : Activity(), ConnectChecker {
                         .firstOrNull { it.name.equals(r.name, true) }
                     if (cur != null) ScorecardBatter(r.name,
                         r.status.ifBlank { "not out" },
-                        cur.runs.toString(), cur.balls.toString(),
+                        if (cur.runs >= 0) cur.runs.toString() else r.runs,
+                        if (cur.balls >= 0) cur.balls.toString() else r.balls,
                         r.fours, r.sixes)
                     else r
                 }
@@ -2685,12 +2690,17 @@ class MainActivity : Activity(), ConnectChecker {
                 // "Not out 0 0" kabhi nahi (Askar screenshot).
                 if (state.striker.name.isNotBlank()) rows += ScorecardBatter(
                     state.striker.name, "Not out",
-                    state.striker.runs.toString(), state.striker.balls.toString())
+                    if (state.striker.runs >= 0)
+                        state.striker.runs.toString() else "",
+                    if (state.striker.balls >= 0)
+                        state.striker.balls.toString() else "")
                 if (state.nonStriker.name.isNotBlank() &&
                     state.nonStriker.name != state.striker.name)
                     rows += ScorecardBatter(state.nonStriker.name, "Not out",
-                        state.nonStriker.runs.toString(),
-                        state.nonStriker.balls.toString())
+                        if (state.nonStriker.runs >= 0)
+                            state.nonStriker.runs.toString() else "",
+                        if (state.nonStriker.balls >= 0)
+                            state.nonStriker.balls.toString() else "")
                 rows
             }
         }
@@ -2777,7 +2787,7 @@ class MainActivity : Activity(), ConnectChecker {
             val name = lastNewBatterName.ifBlank { state.striker.name }
             val bat = listOf(state.batter1, state.batter2)
                 .firstOrNull { it.name == name } ?: state.striker
-            val sr = if (bat.balls > 0)
+            val sr = if (bat.balls > 0 && bat.runs >= 0)
                 String.format(Locale.US, "%.2f", bat.runs * 100.0 / bat.balls) else ""
             val row = buildScorecard().batters.firstOrNull { it.name == name }
             val fours = row?.fours?.toIntOrNull()
@@ -2788,14 +2798,17 @@ class MainActivity : Activity(), ConnectChecker {
                 badge = "This Match", subBadge = state.teamName,
                 labels = listOf("Balls", "Fours", "Sixes", "Strike Rate",
                     "Dismissal", "Boundaries", "Boundary Runs"),
-                values = listOf(bat.balls.toString(), row?.fours ?: "",
+                values = listOf(
+                    if (bat.balls >= 0) bat.balls.toString() else "",
+                    row?.fours ?: "",
                     row?.sixes ?: "", sr, "Not Out",
                     if (fours != null && sixes != null)
                         (fours + sixes).toString() else "",
                     if (fours != null && sixes != null)
                         (fours * 4 + sixes * 6).toString() else ""),
                 team = state.teamName,
-                bigValue = "${bat.runs}*", bigLabel = "Runs"
+                bigValue = if (bat.runs >= 0) "${bat.runs}*" else "-",
+                bigLabel = "Runs"
             )
         }
         if (cardVisible("out", showOutCard)) {
@@ -2916,7 +2929,8 @@ class MainActivity : Activity(), ConnectChecker {
         fun batterRow(name: TextView?, fig: TextView?, b: Batter, star: Boolean) {
             val ok = b.name.isNotBlank() && b.name != "BATTER 1" && b.name != "BATTER 2"
             name?.text = if (ok) (if (star) "\u2605 " else "") + b.name else "\u2014"
-            fig?.text = if (ok) "${b.runs} (${b.balls})" else "\u2014"
+            fig?.text = if (ok && b.runs >= 0 && b.balls >= 0)
+                "${b.runs} (${b.balls})" else "\u2014"
         }
         batterRow(homeBatter1, homeBatter1Fig, state.striker, true)
         batterRow(homeBatter2, homeBatter2Fig, state.nonStriker, false)
@@ -2927,7 +2941,184 @@ class MainActivity : Activity(), ConnectChecker {
 
     private fun updateSummary() = updateScoreboardCard()
 
-    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    // v9.6 (Askar): system grey toast hata diya — har notification
+    // (match connect, strip select, warning, error, live) ek hi
+    // professional broadcast design me aati hai: navy gradient card,
+    // sunehri kinari, gol icon, bold title + chhoti line, neeche
+    // samay wali patli line. Upar beech me aati hai, strip/buttons
+    // nahi dhakti, stream me nahi jati, khud hat jati hai.
+    private var appNoticeView: View? = null
+    // v10.0 (Askar): Strip Design page khula ho to notification
+    // page ke peeche chhup jati thi — strip chunne ki khabar hi
+    // nahi milti thi. Ab notice sabse upar wale page (dialog)
+    // par lagti hai, page band ho to wapas app par.
+    private val appNoticeHosts = mutableListOf<FrameLayout>()
+    private fun registerNoticeHost(dialog: AlertDialog) {
+        val host = dialog.window?.decorView as? FrameLayout ?: return
+        if (!appNoticeHosts.contains(host)) appNoticeHosts.add(host)
+        dialog.setOnDismissListener { appNoticeHosts.remove(host) }
+    }
+    private val appNoticeHandler = Handler(Looper.getMainLooper())
+    private fun toast(msg: String) {
+        runOnUiThread {
+            try {
+                val decor = appNoticeHosts.lastOrNull { it.isAttachedToWindow }
+                    ?: window.decorView as? FrameLayout
+                    ?: return@runOnUiThread
+                appNoticeHandler.removeCallbacksAndMessages(null)
+                appNoticeView?.let { (it.parent as? FrameLayout)?.removeView(it) }
+                val clean = msg.trim()
+                    .removePrefix("\u2713").removePrefix("\uD83D\uDD34")
+                    .removePrefix("\u274C").removePrefix("\u23F3")
+                    .removePrefix("\u25CF").trim()
+                val low = clean.lowercase(Locale.US)
+                // 0 success, 1 info, 2 warning, 3 error, 4 live
+                val kind = when {
+                    low == "live" || low.startsWith("creating") &&
+                        low.contains("live") -> 4
+                    listOf("failed", "could not", "error", "not saved",
+                        "not supported").any { low.contains(it) } -> 3
+                    low.contains("latest") -> 0
+                    listOf("first", "needed", "wait", "no ", "not ",
+                        "already", "tap live", "check").any {
+                        low.contains(it) } -> 2
+                    listOf("connected", "selected", "ready", "ended",
+                        "pasted", "latest", " on", "removed", "logged out",
+                        "saved", "install", "filter", "zoom", "flip",
+                        "wicket").any { low.contains(it) } -> 0
+                    else -> 1
+                }
+                val accent = when (kind) {
+                    3 -> Color.rgb(255, 82, 82)
+                    4 -> Color.rgb(255, 45, 85)
+                    2 -> Color.rgb(255, 176, 32)
+                    1 -> Color.rgb(64, 196, 255)
+                    else -> yellow
+                }
+                val iconText = when (kind) {
+                    0 -> "\u2713"; 2 -> "!"; 3 -> "\u00D7"; 4 -> "\u25CF"
+                    else -> "i"
+                }
+                val parts = clean.split(" \u00B7 ", limit = 2)
+                val titleText = parts[0].ifBlank { "CRIC CAST" }
+                val subText = when {
+                    parts.size > 1 -> parts[1]
+                    low.contains("match connected") ->
+                        "Score will update automatically"
+                    low.contains("connected") -> "Connected successfully"
+                    kind == 4 && low == "live" -> "You are live now"
+                    kind == 4 -> "Please wait\u2026"
+                    kind == 3 -> "Please try again"
+                    kind == 2 -> "Check and try again"
+                    kind == 0 -> "Done"
+                    else -> "CRIC CAST"
+                }
+                val icon = TextView(this).apply {
+                    text = iconText; textSize = if (kind == 4) 12f else 14f
+                    typeface = fontBold; gravity = Gravity.CENTER
+                    includeFontPadding = false
+                    setTextColor(if (kind == 0 || kind == 2)
+                        Color.rgb(4, 24, 48) else Color.WHITE)
+                    background = GradientDrawable().apply {
+                        shape = GradientDrawable.OVAL; setColor(accent)
+                        setStroke(dp(2), Color.argb(90, 255, 255, 255))
+                    }
+                    layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
+                }
+                val texts = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { leftMargin = dp(9) }
+                    addView(TextView(this@MainActivity).apply {
+                        text = titleText; textSize = 13.5f
+                        maxWidth = dp(270)
+                        typeface = fontBold; setTextColor(Color.WHITE)
+                        letterSpacing = 0.01f; maxLines = 2
+                        includeFontPadding = false
+                    })
+                    addView(TextView(this@MainActivity).apply {
+                        text = subText; textSize = 11f
+                        maxWidth = dp(270)
+                        typeface = fontRegular
+                        setTextColor(Color.rgb(178, 198, 222))
+                        maxLines = 1; includeFontPadding = false
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        ).apply { topMargin = dp(2) }
+                    })
+                }
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(10), dp(8), dp(14), dp(10))
+                    addView(icon); addView(texts)
+                }
+                val bar = View(this).apply {
+                    background = GradientDrawable().apply {
+                        setColor(accent); cornerRadius = dp(2).toFloat()
+                    }
+                    layoutParams = FrameLayout.LayoutParams(
+                        dp(80), dp(2), Gravity.BOTTOM
+                    ).apply {
+                        leftMargin = dp(12); rightMargin = dp(12)
+                        bottomMargin = dp(4)
+                    }
+                }
+                val card = FrameLayout(this).apply {
+                    isClickable = false; isFocusable = false
+                    background = GradientDrawable(
+                        GradientDrawable.Orientation.LEFT_RIGHT,
+                        intArrayOf(Color.argb(250, 13, 48, 88),
+                            Color.argb(250, 4, 24, 48))
+                    ).apply {
+                        cornerRadius = dp(14).toFloat()
+                        setStroke(dp(1), Color.argb(190, 255, 198, 25))
+                    }
+                    elevation = dp(14).toFloat()
+                    addView(row); addView(bar)
+                    layoutParams = FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        Gravity.TOP or Gravity.CENTER_HORIZONTAL
+                    ).apply {
+                        topMargin = dp(10); leftMargin = dp(16)
+                        rightMargin = dp(16)
+                    }
+                    alpha = 0f; translationY = -dp(16).toFloat()
+                    scaleX = 0.96f; scaleY = 0.96f
+                }
+                decor.addView(card)
+                appNoticeView = card
+                card.announceForAccessibility(titleText)
+                val holdMs = if (kind >= 2) 3000L else 2200L
+                card.post {
+                    // Bar card ki asal chaudi jitni hi rahe
+                    (bar.layoutParams as FrameLayout.LayoutParams).width =
+                        (card.width - dp(24)).coerceAtLeast(dp(40))
+                    bar.requestLayout()
+                    bar.pivotX = 0f
+                    bar.animate().scaleX(0f).setDuration(holdMs).start()
+                }
+                card.animate().alpha(1f).translationY(0f)
+                    .scaleX(1f).scaleY(1f).setDuration(240).start()
+                appNoticeHandler.postDelayed({
+                    card.animate().alpha(0f).translationY(-dp(10).toFloat())
+                        .setDuration(200)
+                        .withEndAction {
+                            try {
+                                (card.parent as? FrameLayout)
+                                    ?.removeView(card)
+                            }
+                            catch (_: Exception) {}
+                            if (appNoticeView === card) appNoticeView = null
+                        }.start()
+                }, holdMs)
+            } catch (_: Exception) {}
+        }
+    }
 
     // ---------- UI construction ----------
     // Home screen (portrait, NO camera) -> GO LIVE opens live screen (landscape).
@@ -3788,15 +3979,124 @@ class MainActivity : Activity(), ConnectChecker {
             else exitLiveToHome()
             return
         }
+        if (privacyOpen) { buildProfileUi(); return }
         if (highlightsOpen || profileOpen) { buildHomeUi(); return }
         @Suppress("DEPRECATION") super.onBackPressed()
     }
 
 
+    /** v9.8: short Privacy Policy summary (31 Dec 2026) in-app,
+     *  scrollable, with a Full Privacy Policy button opening:
+     *  https://targetgaming27-dev.github.io/cric-cast-website/privacy.html
+     *  Links inside open in the browser / mail app. */
+    private fun showPrivacyPolicyUi() {
+        privacyOpen = true
+        applyImmersive(false)
+        window.statusBarColor = Color.rgb(7, 22, 41)
+        window.navigationBarColor = Color.rgb(7, 22, 41)
+        val bg = Color.rgb(7, 22, 41) // #071629 policy page navy
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bg)
+        }
+        // Header: back / title / close, yellow line below.
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(36), dp(8), dp(10))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+        fun headerBtn(label: String, desc: String) = TextView(this).apply {
+            text = label; textSize = 26f
+            setTextColor(Color.rgb(255, 198, 25))
+            typeface = fontBold
+            gravity = Gravity.CENTER
+            contentDescription = desc
+            layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+            isClickable = true
+            setOnClickListener { buildProfileUi() }
+        }
+        header.addView(headerBtn("‹", "Back"))
+        header.addView(TextView(this).apply {
+            text = "Privacy Policy"; textSize = 20f
+            setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            includeFontPadding = false
+            layoutParams = LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        header.addView(headerBtn("×", "Close"))
+        root.addView(header)
+        root.addView(View(this).apply {
+            setBackgroundColor(Color.rgb(255, 198, 25))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(2))
+        })
+        val policyView = WebView(this).apply {
+            setBackgroundColor(bg)
+            settings.javaScriptEnabled = false
+            settings.domStorageEnabled = false
+            settings.builtInZoomControls = true
+            settings.displayZoomControls = false
+            webViewClient = object : WebViewClient() {
+                @Deprecated("Deprecated in Java")
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?, url: String?): Boolean {
+                    if (url.isNullOrBlank()) return true
+                    if (url.startsWith("file:///android_asset/")) return false
+                    return try {
+                        startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                        true
+                    } catch (_: Exception) { true }
+                }
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+            loadUrl("file:///android_asset/privacy-policy.html")
+        }
+        root.addView(policyView)
+        // Neeche hamesha dikhne wala Full Privacy Policy button.
+        root.addView(Button(this).apply {
+            text = "Full Privacy Policy ↗"
+            setTextColor(Color.rgb(7, 22, 41)); textSize = 16f
+            typeface = fontBold
+            isAllCaps = false
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(255, 198, 25))
+                cornerRadius = dp(999).toFloat()
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(52)
+            ).apply {
+                marginStart = dp(20); marginEnd = dp(20)
+                topMargin = dp(12); bottomMargin = dp(20)
+            }
+            setOnClickListener {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(
+                        "https://targetgaming27-dev.github.io/" +
+                            "cric-cast-website/privacy.html")))
+                } catch (_: Exception) { toast("Could not open the link") }
+            }
+        })
+        // Score WebView peeche zinda rahe, policy ke neeche nahi dikhega.
+        val frame = FrameLayout(this).apply { setBackgroundColor(bg) }
+        chWebView?.let { wv ->
+            (wv.parent as? android.view.ViewGroup)?.removeView(wv)
+            frame.addView(wv, 0)
+            attachChWebView(wv)
+        }
+        frame.addView(root)
+        setContentView(frame)
+    }
+
     /** v6.29 professional Profile page; v6.30 (Askar): update
      *  card/button hata, purane function + LOGOUT wapas. */
     private fun buildProfileUi() {
         profileOpen = true
+        privacyOpen = false
         highlightsOpen = false
         applyImmersive(false)
         // v6.99: Askar ki Profile file exact — #08182d / #0e213b /
@@ -4004,8 +4304,7 @@ class MainActivity : Activity(), ConnectChecker {
                     "• YouTube live + manual stream key")
             },
             Triple(R.drawable.ic_profile_shield, "Privacy Policy") {
-                info("Privacy Policy",
-                    "Stream key is not saved. Camera/mic work only in live/preview.")
+                showPrivacyPolicyUi()
             },
             Triple(R.drawable.ic_profile_doc, "Terms of Use") {
                 info("Terms of Use",
@@ -4925,10 +5224,12 @@ class MainActivity : Activity(), ConnectChecker {
      * score, na ho to khali saaf strip; file ka sample score
      * (UMRANI 11, 68/6) app me nahi jata. Card dabate hi
      * wahi strip lagti hai aur chunav save ho jata hai.
-     * Kul 5 strip: CricCast Default, Final Score, Purple,
-     * Black-Red, Green (design 15, 9, 16, 17, 18).
+     * Kul 5 strip: CricCast Default, Blue, Purple,
+     * Black-Red, Green (design 15, 19, 16, 17, 18).
      */
     private fun showStripDesignPanel() {
+        ensureBlueStripWebView()
+        updateBlueStripData(force = true)
         val pageBg = Color.rgb(7, 13, 29)        // #070d1d
         val backBg = Color.rgb(20, 29, 54)       // #141d36
         val cardBg = Color.rgb(17, 27, 51)       // #111b33
@@ -4936,7 +5237,7 @@ class MainActivity : Activity(), ConnectChecker {
         val accent = Color.rgb(255, 198, 26)     // #ffc61a
         val countText = Color.rgb(175, 184, 208) // #afb8d0
         val pageNames = listOf(
-            "CricCast Default", "Final Score", "Purple", "Black-Red", "Green")
+            "CricCast Default", "Blue", "Purple", "Black-Red", "Green")
         // Asal score ho to wahi, warna khali saaf strip
         val previewState = if (state.scoreStarted) state else ScoreState()
         // File me strip ki unchai card ki chaudi ka 9% (9cqw)
@@ -4984,6 +5285,24 @@ class MainActivity : Activity(), ConnectChecker {
             text = StripRenderer.STRIP_DESIGN_ORDER.size.toString() + " designs"
             textSize = 16f; setTextColor(countText)
             includeFontPadding = false
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { marginEnd = dp(12) }
+        })
+        // v9.5 (Askar): page par × kat/close button bhi.
+        header.addView(TextView(this).apply {
+            text = "×"; textSize = 26f; setTextColor(Color.WHITE)
+            typeface = fontBold
+            gravity = Gravity.CENTER; includeFontPadding = false
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL; setColor(backBg)
+                setStroke(dp(1), cardBorder)
+            }
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40))
+            isClickable = true; isFocusable = true
+            contentDescription = "Close"
+            setOnClickListener { dialog.dismiss() }
         })
         root.addView(header)
 
@@ -4993,6 +5312,7 @@ class MainActivity : Activity(), ConnectChecker {
         // v7.9: card dabane par page band nahi hoga — strip wahi
         // lagegi, peeli kinari nayi chuni strip par aa jayegi.
         val designCards = mutableMapOf<Int, LinearLayout>()
+        val designNameViews = mutableMapOf<Int, TextView>()
         StripRenderer.STRIP_DESIGN_ORDER.chunked(2).forEachIndexed { rowIdx, rowDesigns ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
@@ -5010,7 +5330,7 @@ class MainActivity : Activity(), ConnectChecker {
                         setColor(cardBg); cornerRadius = dp(16).toFloat()
                         setStroke(dp(2), if (chosen) accent else cardBorder)
                     }
-                    setPadding(dp(8), dp(18), dp(8), dp(18))
+                    setPadding(dp(8), dp(18), dp(8), dp(12))
                     layoutParams = LinearLayout.LayoutParams(0,
                         LinearLayout.LayoutParams.WRAP_CONTENT, 1f
                     ).apply { if (colIdx > 0) marginStart = dp(12) }
@@ -5027,16 +5347,58 @@ class MainActivity : Activity(), ConnectChecker {
                                 setStroke(dp(2),
                                     if (sel) accent else cardBorder)
                             }
+                            val posOfD = StripRenderer
+                                .STRIP_DESIGN_ORDER.indexOf(d)
+                            designNameViews[d]?.apply {
+                                text = (if (sel) "✓ " else "") +
+                                    pageNames[posOfD]
+                                setTextColor(
+                                    if (sel) accent else Color.WHITE)
+                            }
+                            c.contentDescription = pageNames[posOfD] +
+                                if (sel) " selected" else ""
                         }
                     }
                 }
-                card.addView(ImageView(this).apply {
+                val previewImage = ImageView(this).apply {
                     setImageBitmap(
                         StripRenderer.renderStripDesignPreview(i, previewState))
                     scaleType = ImageView.ScaleType.FIT_CENTER
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT, dp(stripHdp))
-                })
+                }
+                card.addView(previewImage)
+                // v9.5 (Askar): har card par strip ka naam.
+                val nameView = TextView(this).apply {
+                    text = (if (chosen) "✓ " else "") + pageNames[pos]
+                    textSize = 15f; typeface = fontBold
+                    gravity = Gravity.CENTER
+                    includeFontPadding = false
+                    setTextColor(if (chosen) accent else Color.WHITE)
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = dp(10) }
+                }
+                designNameViews[i] = nameView
+                card.addView(nameView)
+                if (i == 19) {
+                    // Blue strip ka bitmap asal score se banta hai;
+                    // page khulte hi update chalta hai, capture ke
+                    // baad preview taza karo taaki purana/sample
+                    // naam (MARUDI jaisa) card par na rahe — asal
+                    // score ya khali saaf strip hi dikhe.
+                    listOf(800L, 2000L).forEach { delay ->
+                        previewImage.postDelayed({
+                            if (previewImage.isAttachedToWindow) {
+                                previewImage.setImageBitmap(
+                                    StripRenderer
+                                        .renderStripDesignPreview(
+                                            i, previewState))
+                            }
+                        }, delay)
+                    }
+                }
                 designCards[i] = card
                 row.addView(card)
             }
@@ -5056,6 +5418,7 @@ class MainActivity : Activity(), ConnectChecker {
             addView(grid)
         })
         dialog.show()
+        registerNoticeHost(dialog)
         dialog.window?.setBackgroundDrawable(
             android.graphics.drawable.ColorDrawable(pageBg))
         dialog.window?.setLayout(
@@ -5154,6 +5517,7 @@ class MainActivity : Activity(), ConnectChecker {
             layout.addView(card)
         }
         dialog.show()
+        registerNoticeHost(dialog)
         dialog.window?.setBackgroundDrawable(
             android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))
         val w = resources.displayMetrics.widthPixels
@@ -5167,14 +5531,14 @@ class MainActivity : Activity(), ConnectChecker {
     private fun pickStripDesign(i: Int) {
         stripDesign = i.coerceIn(0, StripRenderer.STRIP_DESIGN_NAMES.size - 1)
         StripRenderer.stripDesign = stripDesign
-        if (stripDesign == 9 || stripDesign == 11) {
-            ensureFinalStripWebView()
-            updateFinalStripData(force = true)
+        if (stripDesign == 19) {
+            ensureBlueStripWebView()
+            updateBlueStripData(force = true)
         }
         prefs().edit().putInt("strip_design", stripDesign).apply()
         savePrefs()
         refreshOverlay()
-        toast("Strip: " + StripRenderer.STRIP_DESIGN_NAMES[stripDesign])
+        toast("Strip selected \u00B7 " + StripRenderer.STRIP_DESIGN_NAMES[stripDesign])
     }
 
 
@@ -5995,7 +6359,14 @@ class MainActivity : Activity(), ConnectChecker {
                     state.totalOversKnown = false
                     state.teamName = ""; state.opponentName = ""
                     state.batter1.name = ""; state.batter2.name = ""
+                    state.batter1.runs = -1; state.batter1.balls = -1
+                    state.batter2.runs = -1; state.batter2.balls = -1
                     state.bowler.name = ""
+                    state.bowler.runs = -1; state.bowler.wickets = -1
+                    state.bowler.balls = -1
+                    lockedTeamName = ""; lockedOpponentName = ""
+                    lockedTeamInnings = 0; chDetailTabIdx = 0
+                    chOnDetailTab = false
                     liveScorecardBatters = emptyList()
                     liveScorecardBowlers = emptyList()
                     liveScorecardTeam = ""
@@ -6329,6 +6700,14 @@ class MainActivity : Activity(), ConnectChecker {
         if (b.inningsBreak && a.innings >= 2) a.inningsBreak = true
         if (a.opponentRuns < 0) a.opponentRuns = b.opponentRuns
         if (a.opponentWickets < 0) a.opponentWickets = b.opponentWickets
+        // v10.0: pakki pehchan wala route guess wale par jeetega
+        // (wahi pari ho tab), warna team naam flip hota tha.
+        if (!a.teamKnown && b.teamKnown && b.battingTeam.isNotBlank() &&
+            (a.innings == 0 || b.innings == 0 || a.innings == b.innings)) {
+            a.battingTeam = b.battingTeam
+            a.opponentTeam = b.opponentTeam
+            a.teamKnown = true
+        }
         if (a.battingTeam.isBlank()) a.battingTeam = b.battingTeam
         if (a.opponentTeam.isBlank()) a.opponentTeam = b.opponentTeam
         if (a.totalOvers == 0) a.totalOvers = b.totalOvers
@@ -6361,7 +6740,8 @@ class MainActivity : Activity(), ConnectChecker {
                 bBatBalls <= a.legalBalls + 6 &&
                 !(a.wickets == 0 && b.batter1Name.isNotBlank() &&
                     b.batter2Name.isNotBlank() && b.batter1Balls >= 0 &&
-                    b.batter2Balls >= 0 && bBatBalls < a.legalBalls))
+                    b.batter2Balls >= 0 &&
+                    bBatBalls < a.legalBalls - 12))
         // v6.71: dusre route ki gend-list me pichhle over ki
         // gendein bhi hon to current over ka hissa kaat kar lo —
         // pehle poori list reject ho jati thi aur gole khaali
@@ -6596,8 +6976,33 @@ class MainActivity : Activity(), ConnectChecker {
         val prevLegalBalls = if (state.scoreStarted) state.legalBalls else -1
         val prevRuns = state.runs; val prevWickets = state.wickets
         if (p.hasScore) state.scoreStarted = true // v4.6: asli score aaya
-        if (p.battingTeam.isNotBlank() && !keepChaseTeam) state.teamName = p.battingTeam.uppercase()
-        if (p.opponentTeam.isNotBlank()) state.opponentName = p.opponentTeam.uppercase()
+        // v10.0 (Askar): team naam stable — pakki pehchan lock,
+        // guess/flip wala route naam nahi badlega. Lock sirf
+        // nayi pari (innings badle) par khulega.
+        if (newInnings) {
+            lockedTeamName = ""; lockedOpponentName = ""
+            lockedTeamInnings = 0
+        }
+        val inningsKey = if (p.innings >= 2 || p.target > 0 ||
+            state.target > 0 || p.inningsBreak) 2 else 1
+        if (lockedTeamName.isNotBlank() &&
+            lockedTeamInnings == inningsKey) {
+            state.teamName = lockedTeamName
+            if (lockedOpponentName.isNotBlank())
+                state.opponentName = lockedOpponentName
+        } else if (p.battingTeam.isNotBlank() && !keepChaseTeam) {
+            state.teamName = p.battingTeam.uppercase()
+            if (p.opponentTeam.isNotBlank())
+                state.opponentName = p.opponentTeam.uppercase()
+            if (p.teamKnown) {
+                lockedTeamName = state.teamName
+                lockedOpponentName = state.opponentName
+                lockedTeamInnings = inningsKey
+            }
+        } else if (p.opponentTeam.isNotBlank() &&
+            lockedTeamName.isBlank()) {
+            state.opponentName = p.opponentTeam.uppercase()
+        }
         // v5.7: team naam score se aaye to thumbnail me bhi jud jayein
         refreshThumbnailFromMatch()
         if (p.hasScore && !stale) {
@@ -6878,7 +7283,7 @@ class MainActivity : Activity(), ConnectChecker {
                 state.batter1.balls >= 0 && state.batter2.balls >= 0
             if (state.scoreStarted && (bRuns > state.runs ||
                     state.wickets == 0 && bothKnown &&
-                        bBalls < state.legalBalls)) {
+                        bBalls < state.legalBalls - 12)) {
                 state.batter1.runs = -1; state.batter1.balls = -1
                 state.batter2.runs = -1; state.batter2.balls = -1
             }
@@ -6891,14 +7296,14 @@ class MainActivity : Activity(), ConnectChecker {
         // team badli) par purani list saaf, warna lambi/taaza list
         // purani chhoti list ki jagah legi, chhoti list lambi ko
         // kabhi nahi hatayegi (summary page par sirf pair hota hai).
-        if (p.battingTeam.isNotBlank() && liveScorecardTeam.isNotBlank() &&
-            !p.battingTeam.equals(liveScorecardTeam, true) && p.hasScore &&
+        if (state.teamName.isNotBlank() && liveScorecardTeam.isNotBlank() &&
+            !state.teamName.equals(liveScorecardTeam, true) && p.hasScore &&
             !stale) {
             liveScorecardBatters = emptyList()
             liveScorecardBowlers = emptyList()
             liveYetToBat = emptyList()
         }
-        if (p.battingTeam.isNotBlank()) liveScorecardTeam = p.battingTeam
+        if (state.teamName.isNotBlank()) liveScorecardTeam = state.teamName
         // v6.54: scorecard list bhi score se milti ho tabhi lo;
         // purani list score se peeche pad jaye to saaf karo.
         val pCardBalls = p.scorecardBatters
@@ -7195,7 +7600,7 @@ class MainActivity : Activity(), ConnectChecker {
                 val desc = buildString {
                     if (tournamentName.isNotBlank())
                         append(tournamentName).append("\n\n")
-                    append(liveDescription.ifBlank {
+                    append(cleanLiveDescription(liveDescription).ifBlank {
                         defaultLiveDescription() })
                 }
                 val broadcast = FacebookLive.createLive(
@@ -7253,7 +7658,7 @@ class MainActivity : Activity(), ConnectChecker {
                 val title = liveTitle.ifBlank { "Live Cricket Match" }
                 val desc = buildString {
                     if (tournamentName.isNotBlank()) append(tournamentName).append("\n\n")
-                    append(liveDescription.ifBlank { defaultLiveDescription() })
+                    append(cleanLiveDescription(liveDescription).ifBlank { defaultLiveDescription() })
                 }
                 val broadcast = YouTubeLive.createBroadcast(access, title, desc, livePrivacy)
                 var monetNote = ""
@@ -7398,8 +7803,8 @@ class MainActivity : Activity(), ConnectChecker {
     /**
      * v7.1: Askar ki update file exact (criccast-update_19_qzl3.html) —
      * body #020812, card #0a1424 peeli kinari #ffc61a radius 28 padding 26,
-     * UPDATE • vX • size MB, "नया अपडेट आ गया है", row #121f35 radius 14,
-     * बाद में (peeli kinari) / अभी अपडेट करें (peela bhara) button.
+     * UPDATE • vX • size MB, "New update available", row #121f35 radius 14,
+     * Later (yellow border) / Update now (yellow filled) button.
      * Version, size aur notes asal version.json se — sample v7.0/45MB nahi.
      * Naya version ho tabhi ye dikhta hai (checkForUpdate me shart hai).
      */
@@ -7458,7 +7863,7 @@ class MainActivity : Activity(), ConnectChecker {
         val sizeText = if (info.sizeBytes > 0)
             " • ${"%.1f".format(info.sizeBytes / 1048576.0)} MB" else ""
         card.addView(goldLine("UPDATE • v${info.versionName}$sizeText"))
-        card.addView(heading("नया अपडेट आ गया है"))
+        card.addView(heading("New update available"))
 
         // Notes ki har line ek row (file me 3 row thi). Notes na ho to
         // koi row nahi — sample feature kabhi nahi.
@@ -7491,7 +7896,7 @@ class MainActivity : Activity(), ConnectChecker {
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { topMargin = dp(16) }
         }
-        val laterBtn = updateButton("बाद में", main = false).apply {
+        val laterBtn = updateButton("Later", main = false).apply {
             layoutParams = LinearLayout.LayoutParams(0, dp(54), 1f)
                 .apply { marginEnd = dp(6) }
             setOnClickListener {
@@ -7504,7 +7909,7 @@ class MainActivity : Activity(), ConnectChecker {
                 dialog.dismiss()
             }
         }
-        val updateBtn = updateButton("अभी अपडेट करें", main = true).apply {
+        val updateBtn = updateButton("Update now", main = true).apply {
             layoutParams = LinearLayout.LayoutParams(0, dp(54), 1f)
                 .apply { marginStart = dp(6) }
             setOnClickListener {
@@ -7533,9 +7938,9 @@ class MainActivity : Activity(), ConnectChecker {
     }
 
     /**
-     * v7.1 download card file exact: CricCast vX, "अपडेट डाउनलोड हो रहा है",
-     * bada peela percent, bar #1c2b47 bhara peela, "X MB / Y MB", वापस button.
-     * Percent aur MB asal download se; वापस dabane par download rukta hai
+     * v7.1 download card file exact: CricCast vX, "Downloading update",
+     * bada peela percent, bar #1c2b47 bhara peela, "X MB / Y MB", Back button.
+     * Percent aur MB asal download se; Back dabane par download rukta hai
      * aur popup wapas aata hai (file jaisa).
      */
     private fun downloadAndInstall(info: UpdateChecker.UpdateInfo) {
@@ -7557,7 +7962,7 @@ class MainActivity : Activity(), ConnectChecker {
             gravity = android.view.Gravity.CENTER
         })
         val heading = TextView(this).apply {
-            text = "अपडेट डाउनलोड हो रहा है"
+            text = "Downloading update"
             setTextColor(Color.WHITE); textSize = 26f
             setTypeface(typeface, Typeface.BOLD)
             gravity = android.view.Gravity.CENTER
@@ -7617,7 +8022,7 @@ class MainActivity : Activity(), ConnectChecker {
         val dialog = AlertDialog.Builder(this, R.style.Theme_CricCast_Dialog)
             .setView(card).setCancelable(false).create()
         card.addView(Button(this).apply {
-            text = "वापस"
+            text = "Back"
             textSize = 16f
             setTypeface(typeface, Typeface.BOLD)
             isAllCaps = false
@@ -7659,7 +8064,7 @@ class MainActivity : Activity(), ConnectChecker {
                             bar.progress = percent
                             percentText.text = "$percent%"
                             heading.text = if (percent >= 100)
-                                "डाउनलोड पूरा हुआ" else "अपडेट डाउनलोड हो रहा है"
+                                "Download complete" else "Downloading update"
                         } else {
                             bar.isIndeterminate = true
                         }
@@ -7900,7 +8305,7 @@ class MainActivity : Activity(), ConnectChecker {
         // ----- Description -----
         box.addView(sheetLabel("Description"))
         val descInput = sheetInput("Description",
-            liveDescription.ifBlank { defaultLiveDescription() }).apply {
+            cleanLiveDescription(liveDescription).ifBlank { defaultLiveDescription() }).apply {
             setSingleLine(false); minLines = 3
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(128))
@@ -7942,10 +8347,17 @@ class MainActivity : Activity(), ConnectChecker {
                 // v6.50: wahi order jo Design panel me hai —
                 // 1 number par CricCast Default, Navy-Gold nahi.
                 val order = StripRenderer.STRIP_DESIGN_ORDER
+                ensureBlueStripWebView()
+                updateBlueStripData(force = true)
+                val previewState =
+                    if (state.scoreStarted) state else ScoreState()
                 showTemplatePhotoChooser(
                     "Choose Template",
                     order.map { StripRenderer.STRIP_DESIGN_NAMES[it] },
-                    order.map { StripRenderer.renderStripPreview(it) },
+                    order.map {
+                        StripRenderer.renderStripPreview(
+                            it, s = previewState)
+                    },
                     order.indexOf(stripDesign).coerceAtLeast(0)) { pos ->
                     val i = order[pos]
                     pickStripDesign(i)
@@ -8219,7 +8631,8 @@ class MainActivity : Activity(), ConnectChecker {
                 }
                 setImageBitmap(ThumbnailRenderer.render(i,
                     chMatch?.teamA?.takeIf { it.isNotBlank() } ?: "Team One",
-                    chMatch?.teamB?.takeIf { it.isNotBlank() } ?: "Team Two", ""))
+                    chMatch?.teamB?.takeIf { it.isNotBlank() } ?: "Team Two",
+                    tournamentName, thumbnailOvers()))
                 layoutParams = LinearLayout.LayoutParams(0, dp(64), 1f)
                     .apply {
                         if (i > 0) marginStart = dp(4)
@@ -8319,7 +8732,7 @@ class MainActivity : Activity(), ConnectChecker {
             liveTitle = titleInput.text.toString().trim()
                 .ifBlank { "Live Cricket Match" }
             tournamentName = tournamentInput.text.toString().trim()
-            liveDescription = descInput.text.toString().trim()
+            liveDescription = cleanLiveDescription(descInput.text.toString())
             captureInputs(); savePrefs()
             if (thumbnailMode == "auto") selectedThumbnail = renderChosenThumbnail()
             selectedThumbnail?.let { saveThumbnailToGallery(it) }
@@ -8356,6 +8769,8 @@ class MainActivity : Activity(), ConnectChecker {
         cancelBtn.setOnClickListener { dialog.dismiss() }
         bottomBar.addView(cancelBtn)
         dialog.setOnDismissListener {
+            (dialog.window?.decorView as? FrameLayout)
+                ?.let { appNoticeHosts.remove(it) }
             setupThumbnailPreview = null; setupThumbnailStatus = null
             // v6.24: sheet band (START LIVE / CANCEL / back) = wapas
             // landscape camera. Live chal rahi ho to use haath nahi.
@@ -8376,6 +8791,9 @@ class MainActivity : Activity(), ConnectChecker {
             applyImmersive(false)
         }
         dialog.show()
+        (dialog.window?.decorView as? FrameLayout)?.let {
+            if (!appNoticeHosts.contains(it)) appNoticeHosts.add(it)
+        }
         dialog.window?.setBackgroundDrawable(
             android.graphics.drawable.ColorDrawable(bgSheet))
         dialog.window?.setLayout(
@@ -8453,9 +8871,18 @@ class MainActivity : Activity(), ConnectChecker {
         } catch (_: Exception) {}
     }
 
+    // v10.1 (Askar): Description me kisi dusri app/company ka naam
+    // nahi jayega (copyright risk). Purani saved description me woh
+    // line ho to use bhi saaf karke dikhao/bhejo.
+    private fun cleanLiveDescription(desc: String): String = desc
+        .replace(Regex("(?i)Scores update live from CricHeroes\\.?"), "Scores update live.")
+        .replace(Regex("(?i)\\bCricHeroes\\b"), "")
+        .replace(Regex("[ \\t]{2,}"), " ")
+        .lines().joinToString("\n") { it.trim() }.trim()
+
     private fun defaultLiveDescription(): String =
         "Live cricket match — streaming live with CRIC CAST\n" +
-            "Scores update live from CricHeroes.\n" +
+            "Scores update live.\n" +
             "#CRICCAST #LiveCricket #Cricket"
 
     // v5.7: thumbnail me team naam usi time jud jayein jab match ki
@@ -8468,7 +8895,7 @@ class MainActivity : Activity(), ConnectChecker {
             ?: state.teamName.takeIf { it.isNotBlank() } ?: "Team A"
         val b = chMatch?.teamB?.takeIf { it.isNotBlank() }
             ?: state.opponentName.takeIf { it.isNotBlank() } ?: "Team B"
-        val key = "$thumbnailDesign|$a|$b|$tournamentName"
+        val key = "$thumbnailDesign|$a|$b|$tournamentName|${thumbnailOvers()}"
         if (key == lastThumbnailTeams && selectedThumbnail != null) return
         lastThumbnailTeams = key
         selectedThumbnail = renderChosenThumbnail()
@@ -8482,13 +8909,16 @@ class MainActivity : Activity(), ConnectChecker {
                         "${ThumbnailRenderer.DESIGN_NAMES[thumbnailDesign]} — $a vs $b"
     }
 
-    /** v5.6: chuna hua thumbnail design, team naam connected match se. */
+    private fun thumbnailOvers(): Int =
+        if (state.totalOversKnown && state.totalOvers in 1..50) state.totalOvers else 0
+
+    /** v9.7: chuna hua thumbnail design, team naam + overs connected match se. */
     private fun renderChosenThumbnail(): Bitmap {
         val teamA = chMatch?.teamA?.takeIf { it.isNotBlank() }
             ?: state.teamName.takeIf { it.isNotBlank() } ?: "Team A"
         val teamB = chMatch?.teamB?.takeIf { it.isNotBlank() }
             ?: state.opponentName.takeIf { it.isNotBlank() } ?: "Team B"
-        return ThumbnailRenderer.render(thumbnailDesign, teamA, teamB, tournamentName)
+        return ThumbnailRenderer.render(thumbnailDesign, teamA, teamB, tournamentName, thumbnailOvers())
     }
 
     // ---------- v6.16 End animation ----------
@@ -8852,15 +9282,6 @@ class MainActivity : Activity(), ConnectChecker {
     private fun prefs() = getSharedPreferences("criccast", Context.MODE_PRIVATE)
 
     private fun loadPrefs() {
-        // v6.44: Askar ki asal 1920x200 strip file jaisi bheji,
-        // waisi hi raw resource se — resize/recompress bilkul nahi.
-        if (StripRenderer.finalStripFallbackPreviewBitmap == null) {
-            StripRenderer.finalStripFallbackPreviewBitmap = try {
-                BitmapFactory.decodeResource(resources,
-                    R.drawable.final_strip_preview,
-                    BitmapFactory.Options().apply { inScaled = false })
-            } catch (_: Exception) { null }
-        }
         // v6.95: Askar ki black_red strip background asal PNG
         // jaisi hai waisi (2290x169, transparent kone).
         if (StripRenderer.blackRedStripBitmap == null) {
@@ -8884,7 +9305,7 @@ class MainActivity : Activity(), ConnectChecker {
                     BitmapFactory.Options().apply { inScaled = false })
             } catch (_: Exception) { null }
             StripRenderer.replayCardBitmaps = mapOf(
-                9 to card(R.drawable.replay_card_dark_blue),
+                19 to card(R.drawable.replay_card_dark_blue),
                 15 to card(R.drawable.replay_card_dark_blue)
             ).filterValues { it != null }
                 .mapValues { it.value!! }
@@ -8916,11 +9337,11 @@ class MainActivity : Activity(), ConnectChecker {
         liveTitle = p.getString("live_title", "") ?: ""
         titleMatchLink = p.getString("title_match_link", "") ?: ""
         tournamentName = p.getString("tournament_name", "") ?: ""
-        liveDescription = p.getString("live_description", "") ?: ""
+        liveDescription = cleanLiveDescription(p.getString("live_description", "") ?: "")
         livePrivacy = p.getString("live_privacy", "public") ?: "public"
         animationMode = p.getInt("animation_mode", 0).coerceIn(0, 2)
         eventDesignOn = p.getBoolean("event_design_on", true)
-        // v6.63 (Askar): sirf blue Marudi strip, baaki hata di
+        // Purana chunav jo bhi ho, app Default strip se khulta hai
         // — purana chunav jo bhi ho yahi lagegi.
         stripDesign = StripRenderer.DEFAULT_STRIP_DESIGN
         StripRenderer.stripDesign = stripDesign
@@ -8934,6 +9355,16 @@ class MainActivity : Activity(), ConnectChecker {
             p.edit().putBoolean("neon_shield_v635", true)
                 .putInt("strip_design", 4)
                 .putInt("thumbnail_design", 2)
+                .putString("thumbnail_mode", "auto").apply()
+        }
+        // v9.7 (Askar): naye thumbnail design pehli baar default
+        // Helmet VS + auto, baad me chunav uska apna rahega.
+        if (!p.getBoolean("thumbnail_v97", false)) {
+            thumbnailDesign = 0
+            thumbnailMode = "auto"
+            selectedThumbnail = null
+            p.edit().putBoolean("thumbnail_v97", true)
+                .putInt("thumbnail_design", 0)
                 .putString("thumbnail_mode", "auto").apply()
         }
         // v6.3: purani list me 1 = Photo Strip thi, nayi list me

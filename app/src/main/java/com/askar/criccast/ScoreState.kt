@@ -10,10 +10,12 @@ data class Bowler(var name: String = "", var runs: Int = 0, var wickets: Int = 0
     val oversText: String get() = if (balls < 0) "-" else "${balls / 6}.${balls % 6}"
     // v4.7: figures na milein to "-" — fake 0/0 nahi
     val figuresText: String get() =
-        if (balls < 0 || runs < 0 || wickets < 0) "-" else "$wickets/$runs ($oversText)"
+        if (name.isBlank() || balls < 0 || runs < 0 || wickets < 0) "-"
+        else "$wickets/$runs ($oversText)"
     // v5.9 (Askar photo): strip par figures is type — 0-7 (0.5)
     val figuresDashText: String get() =
-        if (balls < 0 || runs < 0 || wickets < 0) "-" else "$wickets-$runs ($oversText)"
+        if (name.isBlank() || balls < 0 || runs < 0 || wickets < 0) "-"
+        else "$wickets-$runs ($oversText)"
 }
 
 /** Career stats shown on the NEW BOWLER card (entered manually). */

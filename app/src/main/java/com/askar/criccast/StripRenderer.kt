@@ -56,28 +56,18 @@ object StripRenderer {
     @Volatile var stripDesign: Int = DEFAULT_STRIP_DESIGN
     // v7.3 Askar overlay file (criccast-overlay.html) ka captured
     // bitmap; ready ho to strip/card/event wahi se, warna native.
-    // v6.64 (Askar): sabhi 6 strip wapas, blue Marudi strip
-    // bhi rakhi — kul 7. Design/kone bilkul waisi, kuch kata nahi.
     val STRIP_DESIGN_NAMES = listOf(
         "Navy-Gold Premium", "Dark Blue-White International", "Black-Red Bold",
         "Emerald Teal", "Neon Purple", "CricCast Default", "Hara-Sona",
-        "CRIC CAST Strip", "Blue-White-Orange", "Final Score Strip",
-        "Purple PNG Strip", "Peeli Strip", "Navy-Yellow CricCast Strip",
+        "CRIC CAST Strip", "Blue-White-Orange", "Removed Strip",
+        "Purple PNG Strip", "Removed Strip", "Navy-Yellow CricCast Strip",
         "CRIC CAST Navy-Yellow Strip", "Purple Cyan Strip", "CricCast Default",
-        "Purple Strip", "Black-Red Strip", "Green Strip")
-    // v6.71 (Askar): Neon Purple, CRIC CAST Strip aur
-    // Blue-White-Orange hata di; nayi Purple PNG Strip jodi.
-    // Kul 7: Final, Default, Hara-Sona, Dark Blue-White,
-    // Black-Red, Emerald Teal, Purple PNG.
-    // v6.94 (Askar): 1 aur 5 ke siva saari strip hata do —
-    // sirf 1. Score Strip 1920 aur 2. Final Score Strip.
-    // v6.95 (Askar): purple teesri, black-red chothi.
-    // v7.2 (Askar): 1 number strip ki jagah nayi CricCast
-    // Default strip (1800x100 file), purani Score Strip
-    // 1920 hata di; Green strip panchvi jodi — kul 5:
-    // 1 CricCast Default, 2 Final Score, 3 Purple,
+        "Purple Strip", "Black-Red Strip", "Green Strip", "Blue Strip")
+    // v9.4 (Askar): purani strip 2 poori hata di, uski jagah
+    // nayi criccast-strip_18_81jf 1920x130 Blue Strip file (design 19). Kul 5:
+    // 1 CricCast Default, 2 Blue, 3 Purple,
     // 4 Black-Red, 5 Green. Default strip 1 hi rahegi.
-    val STRIP_DESIGN_ORDER = listOf(15, 9, 16, 17, 18)
+    val STRIP_DESIGN_ORDER = listOf(15, 19, 16, 17, 18)
 
     // v6.42 (Askar ki bheji PNG): asal PNG hi background hai,
     // design dobara nahi banaya — sirf khali jagah me live
@@ -93,10 +83,10 @@ object StripRenderer {
     // asal image background, safed kone transparent, design same.
     // v6.87: Askar purple-cyan strip, asal image background,
     // safed kone transparent, design/code exact (viewBox 1080x80).
-    // v6.68: Askar ka final HTML code WebView me jaisa hai waisa
-    // render hokar 1280x720 transparent bitmap banta hai; sirf
-    // score data JS se badalta hai, design/color/size/border nahi.
-    @Volatile var finalStripBitmap: Bitmap? = null
+    // v9.4: Askar ki nayi strip 2 HTML file (1920x130)
+    // WebView me jaisi hai waisi render hokar transparent
+    // bitmap banti hai; sirf asal score data JS se badalta hai.
+    @Volatile var blueStripBitmap: Bitmap? = null
     // v6.95 (Askar file criccast_strip_1_k0aj.html): black_red
     // background asal PNG jaisi hai waisi, MainActivity load
     // karke deta hai; design/resize/safed background nahi.
@@ -107,12 +97,6 @@ object StripRenderer {
 
     /** v8.2 (Askar): strip par logo mat lagao — strip pehle
      *  jaisi, purana CricCast text hi rahega. */
-
-    @Volatile var finalStripPreviewBitmap: Bitmap? = null
-    // v6.69: Design panel preview blank aa raha tha (WebView
-    // capture khali). Final code se bani preview photo hamesha
-    // dikhegi; strip design/color/size bilkul wahi hai.
-    @Volatile var finalStripFallbackPreviewBitmap: Bitmap? = null
 
     // v6.53 (Askar): har strip ke matching REPLAY card (blast
     // design photo wale hi PNG). Design number -> card bitmap.
@@ -143,7 +127,7 @@ object StripRenderer {
         // v7.6 Askar overlay file themes exact: Gold/Blue/Neon/Red/Green
         // --bg/--ac file jaise, --ink hamesha #0b1f4d (file me badalta nahi)
         15 -> Palette(bodyHi=Color.rgb(11,31,77),bodyLo=Color.rgb(11,31,77),accent=Color.rgb(255,196,26),accentDeep=Color.rgb(255,196,26),accentText=Color.rgb(11,31,77),secondary=Color.rgb(255,196,26),muted=Color.rgb(220,228,245),rowA=Color.rgb(11,31,77),rowB=Color.rgb(11,31,77))
-        9 -> Palette(bodyHi=Color.rgb(10,79,196),bodyLo=Color.rgb(10,79,196),accent=Color.rgb(255,160,51),accentDeep=Color.rgb(255,160,51),accentText=Color.rgb(11,31,77),secondary=Color.rgb(255,160,51),muted=Color.rgb(225,238,255),rowA=Color.rgb(10,79,196),rowB=Color.rgb(10,79,196))
+        19 -> Palette(bodyHi=Color.rgb(10,79,196),bodyLo=Color.rgb(10,79,196),accent=Color.rgb(255,160,51),accentDeep=Color.rgb(255,160,51),accentText=Color.rgb(11,31,77),secondary=Color.rgb(255,160,51),muted=Color.rgb(225,238,255),rowA=Color.rgb(10,79,196),rowB=Color.rgb(10,79,196))
         16 -> Palette(bodyHi=Color.rgb(59,20,102),bodyLo=Color.rgb(59,20,102),accent=Color.rgb(103,232,249),accentDeep=Color.rgb(103,232,249),accentText=Color.rgb(11,31,77),secondary=Color.rgb(103,232,249),muted=Color.rgb(235,225,255),rowA=Color.rgb(59,20,102),rowB=Color.rgb(59,20,102))
         17 -> Palette(bodyHi=Color.rgb(38,38,43),bodyLo=Color.rgb(38,38,43),accent=Color.rgb(255,107,107),accentDeep=Color.rgb(255,107,107),accentText=Color.rgb(11,31,77),secondary=Color.rgb(255,107,107),muted=Color.rgb(235,235,240),rowA=Color.rgb(38,38,43),rowB=Color.rgb(38,38,43))
         18 -> Palette(bodyHi=Color.rgb(15,92,52),bodyLo=Color.rgb(15,92,52),accent=Color.rgb(198,242,78),accentDeep=Color.rgb(198,242,78),accentText=Color.rgb(11,31,77),secondary=Color.rgb(198,242,78),muted=Color.rgb(225,245,230),rowA=Color.rgb(15,92,52),rowB=Color.rgb(15,92,52))
@@ -436,11 +420,11 @@ object StripRenderer {
             // v6.42 professional design: scoreboard upar, strip neeche
             drawScorecard(c, RectF(w * 0.085f, h * 0.030f, w * 0.915f, h * 0.720f),
                 state, scorecard, theme)
-            val scMargin = if (stripDesign == 12) w * 0.10f else w * 0.014f // Askar code left:10vw
+            val scMargin = when (stripDesign) { 12 -> w * 0.10f; 19 -> 0f; else -> w * 0.014f }
             val scStripH = when (stripDesign) {
                 in 5..6 -> (w - scMargin * 2) * 115f / 1900f
                 8 -> (w - scMargin * 2) * 200f / 1920f
-                9 -> h * 64f / 720f
+                19 -> w * 130f / 1920f // Askar file 1920x130 exact
                 10 -> (w - scMargin * 2) * 98f / 2048f
                 12 -> w * 172f * 0.6f / 2300f // Askar code scaleY
                 13 -> (w - scMargin * 2) * 151f / 2048f
@@ -449,8 +433,9 @@ object StripRenderer {
                 16 -> (w - scMargin * 2) * 143f / 1920f // Askar SVG 1920x143 exact
                 17 -> (w - scMargin * 2) * 169f / 2290f // Askar black_red 2290x169 exact
                 else -> h * 0.105f }
-            val scStripBottom = h * 0.905f // v6.98: YT live set jagah (neeche)
-            if ((stripDesign == 9 || stripDesign == 11)) drawFinalStripBitmap(c, w, h)
+            val scStripBottom = h * 0.905f
+            if (stripDesign == 19) drawBlueStripBitmap(c, RectF(scMargin,
+                scStripBottom - scStripH, w - scMargin, scStripBottom))
             else drawStrip(c, RectF(scMargin, scStripBottom - scStripH,
                 w - scMargin, scStripBottom), state, theme)
             // v6.51 (Askar): jeet ka result strip par hi likha aaye.
@@ -466,7 +451,7 @@ object StripRenderer {
         val stripMargin = when (stripDesign) {
             12 -> w * 0.10f // Askar code left:10vw, scaleX innerWidth*0.8/2300
             4 -> w * 0.037f
-            9 -> w * 12f / 1280f // final code: left/right 12px
+            19 -> 0f // Askar file poori 1920 chaudi
             else -> margin
         }
         // v6.43 PNG strip: professional border wali asal PNG ka aspect (1894x117) same,
@@ -475,7 +460,7 @@ object StripRenderer {
             4 -> (w - stripMargin * 2) * 147f / 2034f
             5, 6 -> (w - stripMargin * 2) * 115f / 1900f
             8 -> (w - stripMargin * 2) * 200f / 1920f
-            9 -> h * 64f / 720f // final code: height 64px
+            19 -> w * 130f / 1920f // Askar file 1920x130 exact
             10 -> (w - stripMargin * 2) * 98f / 2048f // asal PNG aspect
             12 -> w * 172f * 0.6f / 2300f // Askar code scaleY innerWidth*0.6/2300
             13 -> (w - stripMargin * 2) * 151f / 2048f // asal image aspect
@@ -485,14 +470,15 @@ object StripRenderer {
             17 -> (w - stripMargin * 2) * 169f / 2290f // Askar black_red 2290x169 exact
             else -> h * 0.118f
         }
-        // strip neeche kinara frame ke 90.5% par (v6.98)
+        // Dikhne wala strip kinara frame ke 90.5% par.
         val bottom = h * 0.905f
         val stripTop = bottom - stripH
         if (cards.isNotEmpty()) {
             drawPlayerCards(c, w, h, margin, stripTop - h * 0.024f, cards, theme)
         }
 
-        if ((stripDesign == 9 || stripDesign == 11)) drawFinalStripBitmap(c, w, h)
+        if (stripDesign == 19) drawBlueStripBitmap(c,
+            RectF(stripMargin, stripTop, w - stripMargin, stripTop + stripH))
         else drawStrip(c, RectF(stripMargin, stripTop, w - stripMargin, stripTop + stripH), state, theme)
         // v5.7: event design strip ke upar aata hai, strip dhakta nahi.
         // v6.53 (Askar): REPLAY pehle likha hua blast card aayega
@@ -660,7 +646,7 @@ object StripRenderer {
             c.drawBitmap(strip, 0f, (h - strip.height) / 2f + 40f, null)
             fitText(c, "NO ANIMATION", w / 2f, 92f, w * 0.8f,
                 Color.WHITE, 54f, Paint.Align.CENTER)
-            fitText(c, "Sirf score strip dikhegi", w / 2f, 142f, w * 0.8f,
+            fitText(c, "Only the score strip will show", w / 2f, 142f, w * 0.8f,
                 palette.muted, 34f, Paint.Align.CENTER, bold = false)
             return bmp
         }
@@ -683,7 +669,7 @@ object StripRenderer {
             pal.accentText, 30f, Paint.Align.CENTER)
         fitText(c, "PLAYER CARD", card.left + w * 0.24f, card.top + 52f,
             w * 0.55f, Color.WHITE, 42f)
-        fitText(c, "Batsman / Bowler card bhi aayega", card.left + w * 0.24f,
+        fitText(c, "Batsman / Bowler cards will also show", card.left + w * 0.24f,
             card.top + 92f, w * 0.60f, pal.muted, 30f, bold = false)
         return bmp
     }
@@ -726,60 +712,12 @@ object StripRenderer {
         drawStripDesign(c, rect, s, t, stripDesign)
     }
 
-    /** Final HTML strip ka pura 1280x720 transparent frame.
-     *  v6.70: frame upar shift karke draw hota hai taaki strip
-     *  (code me bottom 12px) phone preview crop me kate nahi aur
-     *  puri dikhe. Strip ka design/size/color bilkul waisa hi. */
-    private fun drawFinalStripBitmap(c: Canvas, w: Float, h: Float) {
-        val bmp = finalStripBitmap ?: return
-        // v6.98: final strip ka neeche kinara bhi frame ke
-        // 90.5% par, baaki strip jaisa hi (YT live set jagah).
-        val dy = -(h * 0.095f - h * 12f / 720f)
-        c.drawBitmap(bmp, null, RectF(0f, dy, w, h + dy),
+    /** Strip 2 ki asal HTML file se bana 1920x130 bitmap,
+     *  bina kata ya design badle diye rect me. */
+    private fun drawBlueStripBitmap(c: Canvas, rect: RectF) {
+        val bmp = blueStripBitmap ?: return
+        c.drawBitmap(bmp, null, rect,
             Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-    }
-
-    /** Preview/chooser ke liye final strip ka neeche wala hissa. */
-    private fun drawFinalStripPreview(c: Canvas, rect: RectF, yellow: Boolean = false) {
-        // v6.73: asal HTML capture pehle, taaki Design list me
-        // bhi bade batsman/bowler naam dikhein; purani photo
-        // sirf tab jab capture abhi na hua ho.
-        val bmp = finalStripPreviewBitmap ?: finalStripBitmap
-            ?: finalStripFallbackPreviewBitmap ?: return
-        // Preview photo sirf strip ki hai — poori dikhao.
-        // 1280x720 frame ho to strip bottom 12px + height 64px
-        // par hai; shadow ke liye upar jagah ke saath crop.
-        val src = if (bmp.height < 300) Rect(0, 0, bmp.width, bmp.height)
-            else Rect(0, 632, bmp.width, bmp.height)
-        val drawBmp = if (yellow) yellowVersion(bmp) else bmp
-        c.drawBitmap(drawBmp, src, rect,
-            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
-    }
-
-    // v6.77 (Askar): peeli strip — wahi final design, sirf
-    // chamkeela neela hissa peela. Preview ke liye bitmap me
-    // neele pixel peele kiye jate hain; live me JS wahi rang
-    // lagata hai. Navy/white/orange hisse waisi hi rehte hain.
-    @Volatile private var yellowSrc: Bitmap? = null
-    @Volatile private var yellowBmp: Bitmap? = null
-    @Synchronized
-    private fun yellowVersion(src: Bitmap): Bitmap {
-        if (yellowSrc === src) yellowBmp?.let { return it }
-        val out = src.copy(Bitmap.Config.ARGB_8888, true) ?: return src
-        val px = IntArray(out.width * out.height)
-        out.getPixels(px, 0, out.width, 0, 0, out.width, out.height)
-        for (i in px.indices) {
-            val p = px[i]
-            val r = Color.red(p); val g = Color.green(p); val b = Color.blue(p)
-            if (b - g > 70 && b - r > 80) {
-                px[i] = Color.argb(Color.alpha(p), b, (b * 0.78f).toInt(), r)
-            } else if (r > 200 && g > 200 && b > 200 && false) {
-                px[i] = p
-            }
-        }
-        out.setPixels(px, 0, out.width, 0, 0, out.width, out.height)
-        yellowSrc = src; yellowBmp = out
-        return out
     }
 
     fun drawStripDesign(c: Canvas, rect: RectF, s: ScoreState, t: StripTheme, design: Int) {
@@ -789,7 +727,7 @@ object StripRenderer {
         // v6.17 (Askar): 1 number Navy Gold Floating Capsule —
         // alag-alag gol capsule, channel wali jagah ged + CricCast
         // app ki purani strip jaisa.
-        if (design == 9) { drawFinalStripPreview(c, rect); return }
+        if (design == 19) { drawBlueStripBitmap(c, rect); return }
         if (design == 15) { drawDefaultStrip1800(c, rect, s, green = false); return }
         if (design == 18) { drawDefaultStrip1800(c, rect, s, green = true); return }
         if (design == 16) { drawPurpleStrip(c, rect, s); return }
@@ -808,15 +746,17 @@ object StripRenderer {
      *  strip pakki dikhe; stream me GL overlay waisa hi hai. */
 
     /**
-     * Design list ke liye strip preview — asal strip hi sample
-     * data ke saath (sample sirf preview me, live me asli naam/number).
-     * [chase] true ho to NEED wali haalat dikhti hai.
+     * Design list ke liye strip preview — v9.5 (Askar): sample
+     * naam/score (MARUDI/UMRANI jaisa) bilkul nahi. Asal match
+     * juda ho to wahi asal score [s] me aata hai, warna khali
+     * saaf strip dikhti hai.
      */
     fun renderStripPreview(design: Int, chase: Boolean = false,
-                           width: Int = 1280): Bitmap {
+                           width: Int = 1280,
+                           s: ScoreState = ScoreState()): Bitmap {
         val stripH = width * when (design) {
             4 -> 0.067f; 5, 6 -> 0.972f * 115f / 1900f
-            8 -> 0.972f * 200f / 1920f; 9, 11 -> 0.972f * 88f / 1280f
+            8 -> 0.972f * 200f / 1920f; 19 -> 130f / 1920f
             10 -> 0.972f * 98f / 2048f
             12 -> 0.972f * 167f / 2048f
             13 -> 0.972f * 129f / 2048f
@@ -828,25 +768,10 @@ object StripRenderer {
         val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         c.drawColor(Color.rgb(4, 18, 44))
-        val sample = ScoreState(
-            teamName = if (chase) "ALLEN 11" else "UMRANI 11",
-            opponentName = "SIYANI",
-            runs = if (chase) 71 else 68, wickets = 6,
-            legalBalls = if (chase) 48 else 42, extras = 5, totalOvers = 10,
-            totalOversKnown = true,
-            target = if (chase) 93 else 0,
-            batter1 = Batter(if (chase) "BARKAT HARPALIYA" else "AMOL UCHUKAR",
-                if (chase) 29 else 32, if (chase) 8 else 18),
-            batter2 = Batter(if (chase) "BARKAT BARMERI" else "NARAYAN K",
-                if (chase) 13 else 12, if (chase) 4 else 9),
-            bowler = Bowler("ADREEM UMARANI", 15, 2, 12),
-            thisOver = mutableListOf("1", "4", "0", "2", "6", "W"),
-            scoreStarted = true
-        )
         val top = height - stripH - height * 0.10f
-        val side = if (design == 4) width * 0.037f else width * 0.014f
+        val side = when (design) { 4 -> width * 0.037f; 19 -> 0f; else -> width * 0.014f }
         drawStripDesign(c, RectF(side, top, width - side, top + stripH),
-            sample, Themes.all[0], design)
+            s, Themes.all[0], design)
         return bmp
     }
 
@@ -860,7 +785,7 @@ object StripRenderer {
     fun renderStripDesignPreview(design: Int, s: ScoreState,
                                  width: Int = 1080): Bitmap {
         val ratio = when (design) {
-            9, 11 -> 0.972f * 88f / 1280f
+            19 -> 130f / 1920f
             15, 18 -> 0.972f * 100f / 1800f
             16 -> 0.972f * 143f / 1920f
             17 -> 0.972f * 169f / 2290f
@@ -1324,10 +1249,7 @@ object StripRenderer {
 
 
 
-    /** v6.64 (Askar): blue Marudi strip reference jaisi sahi —
-     *  baaya kone beech me nukeeela, daaya kone upar nukeeela,
-     *  hisse angled, kuch kata nahi, sirf live values badalte hain:
-     *  [blue team][white score][navy batters|bowler][blue THIS OVER][orange NEED/OFF] */
+
 
 
 

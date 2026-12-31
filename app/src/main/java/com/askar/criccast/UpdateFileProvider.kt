@@ -48,7 +48,7 @@ class UpdateFileProvider : ContentProvider() {
             .filter { it.isDirectory }
             .flatMap { it.walkTopDown().maxDepth(4) }
             .firstOrNull { it.isFile && it.name == name }
-            ?: throw FileNotFoundException("File nahi mili")
+            ?: throw FileNotFoundException("File not found")
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     }
 

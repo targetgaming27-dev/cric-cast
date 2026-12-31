@@ -174,7 +174,7 @@ object UpdateChecker {
                     val buf = ByteArray(64 * 1024)
                     while (true) {
                         if (isCancelled()) {
-                            throw IllegalStateException("Download roka gaya")
+                            throw IllegalStateException("Download cancelled")
                         }
                         val n = input.read(buf)
                         if (n < 0) break

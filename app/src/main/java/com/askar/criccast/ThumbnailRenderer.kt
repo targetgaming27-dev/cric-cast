@@ -7,192 +7,93 @@ import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Rect
-import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
-import kotlin.math.min
 
 /**
- * Professional photo thumbnail design (v6.2, Askar ne ok kiye):
- * 0 Helmet VS, 1 Trophy VS, 2 Player VS — 1280x720 photo background
- * jaisi hai waisi, sirf banner par connected match ki dono team ke
- * naam apne aap bharte hain. Naam na ho to Team One / Team Two.
- * Cartoon wale code-drawn design hata diye.
+ * v9.7 (Askar ki criccast_thumbnails_6_xltm.html exact):
+ * 0 Helmet, 1 Batsman, 2 Trophy — teeno generated photo par
+ * HTML canvas wala hi design: upar LIVE + CRIC CAST panel,
+ * LIVE CRICKET, overs, neeche team banner aur VS.
+ * Sirf asal team naam / overs badalte hain.
  */
 object ThumbnailRenderer {
 
-    val DESIGN_NAMES = listOf("Helmet VS", "Player VS", "Shield VS")
+    val DESIGN_NAMES = listOf("Helmet VS", "Batsman VS", "Trophy VS")
 
-    /** Photo background, MainActivity onCreate me load karta hai. */
     @Volatile var backgrounds: List<Bitmap?> = listOf(null, null, null)
-
-    // Purani trophy photo (backup, ab istemal nahi)
-    @Volatile var trophyBitmap: Bitmap? = null
-
-    /** v6.24 (Askar): team naam thumbnail ke apne font se matching —
-     *  condensed extra-bold italic, jaisa photo par LIVE CRICKET
-     *  likha hai. MainActivity onCreate me brand_display font deta
-     *  hai; na mile to sans-serif-condensed bold italic. */
     @Volatile var nameTypeface: Typeface? = null
 
-    fun render(design: Int, teamA: String, teamB: String, tournament: String): Bitmap {
+    private val SILVER = intArrayOf(Color.WHITE, Color.WHITE, Color.rgb(180, 192, 212))
+    private val GOLD = intArrayOf(Color.rgb(255, 247, 185), Color.rgb(230, 160, 10), Color.rgb(255, 214, 80))
+
+    fun render(design: Int, teamA: String, teamB: String, tournament: String, overs: Int = 0): Bitmap {
         val a = teamA.trim().ifBlank { "Team One" }.uppercase()
         val b = teamB.trim().ifBlank { "Team Two" }.uppercase()
-        val tour = tournament.trim().uppercase()
         val bmp = Bitmap.createBitmap(1280, 720, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val bg = backgrounds.getOrNull(design) ?: backgrounds.firstOrNull { it != null }
-        if (bg != null) {
-            c.drawBitmap(bg, Rect(0, 0, bg.width, bg.height), Rect(0, 0, 1280, 720), null)
-        } else {
-            c.drawColor(Color.rgb(7, 22, 41))
-        }
+        if (bg != null) c.drawBitmap(bg, Rect(0, 0, bg.width, bg.height), Rect(0, 0, 1280, 720), null)
+        else c.drawColor(Color.rgb(7, 24, 47))
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        when (design) {
-            1 -> playerNames(c, p, a, b)
-            2 -> shieldNames(c, p, a, b)
-            else -> helmetNames(c, p, a, b)
+        p.shader = LinearGradient(0f, 0f, 0f, 260f, Color.argb(204, 2, 6, 20), Color.argb(0, 2, 6, 20), Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, 1280f, 260f, p); p.shader = null
+        panel(c, p, floatArrayOf(46f,32f,212f,32f,190f,88f,24f,88f), Color.rgb(245,40,50), Color.rgb(170,5,20))
+        p.style = Paint.Style.FILL; p.color = Color.WHITE; c.drawCircle(64f, 60f, 10f, p)
+        word(c, p, "LIVE", 36f, 134f, 60f, SILVER)
+        panel(c, p, floatArrayOf(1056f,32f,1256f,32f,1232f,88f,1032f,88f), Color.rgb(20,40,90), Color.rgb(6,14,40))
+        word(c, p, "CRIC", 34f, 1108f, 60f, SILVER)
+        word(c, p, "CAST", 34f, 1188f, 60f, GOLD)
+        word(c, p, "LIVE CRICKET", 104f, 640f, 78f, SILVER, 700f)
+        p.style = Paint.Style.FILL; p.color = Color.rgb(255,196,40)
+        c.drawRect(380f,158f,515f,163f,p); c.drawRect(765f,158f,900f,163f,p)
+        val mid = when {
+            overs in 1..50 -> "$overs OVERS"
+            tournament.isNotBlank() -> tournament.trim().uppercase()
+            else -> "LIVE MATCH"
         }
-        if (tour.isNotBlank()) tournamentPill(c, p, tour)
+        word(c, p, mid, 44f, 640f, 160f, GOLD, 230f)
+        val y = if (design == 2) 620f else 590f
+        val batsman = design == 1
+        panel(c, p, floatArrayOf(0f,y,590f,y,548f,y+100f,0f,y+100f),
+            if (batsman) Color.rgb(140,40,210) else Color.rgb(30,100,235),
+            if (batsman) Color.rgb(55,6,100) else Color.rgb(6,30,110))
+        panel(c, p, floatArrayOf(690f,y,1280f,y,1280f,y+100f,648f,y+100f),
+            if (batsman) Color.rgb(225,160,0) else Color.rgb(235,35,45),
+            if (batsman) Color.rgb(120,75,0) else Color.rgb(110,4,16))
+        word(c, p, a, 70f, 275f, y+50f, SILVER, 470f)
+        word(c, p, b, 70f, 1000f, y+50f, SILVER, 470f)
+        when (design) {
+            2 -> word(c, p, "VS", 72f, 640f, 675f, GOLD)
+            1 -> word(c, p, "VS", 170f, 640f, 420f, GOLD)
+            else -> word(c, p, "VS", 170f, 640f, 450f, GOLD)
+        }
         return bmp
     }
 
-    private fun boldItalic(): Typeface = nameTypeface
-        ?: Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC)
-    private fun bold(): Typeface = nameTypeface
-        ?: Typeface.create("sans-serif-condensed", Typeface.BOLD)
+    private fun typeface(): Typeface = nameTypeface ?: Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC)
 
-    private fun fit(p: Paint, text: String, maxWidth: Float, start: Float, minSize: Float = 26f): Float {
-        var size = start
-        p.textSize = size
-        while (p.measureText(text) > maxWidth && size > minSize) {
-            size -= 3f; p.textSize = size
-        }
-        return size
-    }
-
-    private fun wrap2(name: String): List<String> {
-        if (name.length <= 14) return listOf(name)
-        val words = name.split(" ")
-        if (words.size < 2) return listOf(name)
-        var best = 1; var bestDiff = Int.MAX_VALUE
-        for (i in 1 until words.size) {
-            val l = words.take(i).joinToString(" ").length
-            val r = words.drop(i).joinToString(" ").length
-            val d = kotlin.math.abs(l - r)
-            if (d < bestDiff) { bestDiff = d; best = i }
-        }
-        return listOf(words.take(best).joinToString(" "), words.drop(best).joinToString(" "))
-    }
-
-    private fun drawTeamName(c: Canvas, p: Paint, name: String, cx: Float, cy: Float,
-                             maxWidth: Float, startSize: Float, color: Int) {
-        val lines = wrap2(name)
-        p.shader = null
-        p.typeface = boldItalic(); p.textAlign = Paint.Align.CENTER
-        p.letterSpacing = 0.01f
+    private fun word(c: Canvas, p: Paint, s: String, startSize: Float, x: Float, y: Float, cols: IntArray, max: Float = 1200f) {
         var size = startSize
-        for (line in lines) size = min(size, fit(p, line, maxWidth, startSize))
-        p.textSize = size
-        val lineH = size * 1.02f
-        val startY = cy - (lines.size - 1) * lineH / 2 + size * 0.36f
-        // v6.24: photo ke LIVE CRICKET jaisi gehri outline + shadow,
-        // taaki naam design ka hissa lage, upar chipka na lage.
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = size * 0.09f
-        p.strokeJoin = Paint.Join.ROUND
-        p.color = Color.argb(220, 4, 14, 30)
-        p.setShadowLayer(6f, 0f, 4f, Color.argb(170, 0, 0, 0))
-        lines.forEachIndexed { i, line -> c.drawText(line, cx, startY + i * lineH, p) }
-        p.clearShadowLayer()
-        p.style = Paint.Style.FILL
-        // v6.24 (Askar): naam ka colour thumbnail se matching —
-        // photo ke TEAM ONE / LIVE CRICKET jaisa safed-se-silver
-        // gradient, flat safed nahi. Peeli banner par gehra naam
-        // waisa hi (photo me bhi kala hai).
-        if (color == Color.WHITE) {
-            val top = startY - size * 0.85f
-            val bottom = startY + (lines.size - 1) * lineH + size * 0.25f
-            p.shader = LinearGradient(0f, top, 0f, bottom,
-                intArrayOf(Color.WHITE, Color.rgb(232, 238, 245),
-                    Color.rgb(168, 182, 198)),
-                floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP)
-        } else {
-            p.shader = null; p.color = color
-        }
-        lines.forEachIndexed { i, line -> c.drawText(line, cx, startY + i * lineH, p) }
-        p.shader = null
-        p.letterSpacing = 0f
+        p.typeface = typeface(); p.textAlign = Paint.Align.CENTER; p.textSize = size
+        while (p.measureText(s) > max && size > 20f) { size -= 2f; p.textSize = size }
+        c.save(); c.translate(x, y); c.skew(-0.18f, 0f)
+        val baseline = size * 0.36f
+        p.style = Paint.Style.STROKE; p.strokeWidth = 8f; p.strokeJoin = Paint.Join.ROUND
+        p.color = if (cols === GOLD) Color.rgb(60,25,0) else Color.rgb(8,12,30)
+        p.setShadowLayer(10f, 0f, 7f, Color.argb(204,0,0,0))
+        c.drawText(s, 0f, baseline, p)
+        p.clearShadowLayer(); p.style = Paint.Style.FILL
+        p.shader = LinearGradient(0f, -size/2, 0f, size/2, cols, null, Shader.TileMode.CLAMP)
+        c.drawText(s, 0f, baseline, p); p.shader = null
+        c.restore()
     }
 
-    private fun banner(c: Canvas, p: Paint, points: List<Pair<Float, Float>>,
-                       top: Int, bottom: Int) {
-        val minY = points.minOf { it.second }; val maxY = points.maxOf { it.second }
-        p.shader = LinearGradient(0f, minY, 0f, maxY, top, bottom, Shader.TileMode.CLAMP)
-        p.style = Paint.Style.FILL
-        c.drawPath(Path().apply {
-            moveTo(points[0].first, points[0].second)
-            points.drop(1).forEach { lineTo(it.first, it.second) }
-            close()
-        }, p)
-        p.shader = null
-    }
-
-    /** Design 1 Helmet VS: neela banner baayein, laal daayein. */
-    private fun helmetNames(c: Canvas, p: Paint, a: String, b: String) {
-        banner(c, p, listOf(0f to 538f, 528f to 538f, 472f to 632f, 0f to 632f),
-            Color.rgb(24, 90, 230), Color.rgb(8, 40, 130))
-        banner(c, p, listOf(1280f to 538f, 752f to 538f, 808f to 632f, 1280f to 632f),
-            Color.rgb(235, 40, 50), Color.rgb(140, 10, 24))
-        drawTeamName(c, p, a, 248f, 585f, 440f, 70f, Color.WHITE)
-        drawTeamName(c, p, b, 1032f, 585f, 440f, 70f, Color.WHITE)
-    }
-
-
-    /** Design 3 Player VS: baingani banner baayein, peela daayein. */
-    private fun playerNames(c: Canvas, p: Paint, a: String, b: String) {
-        banner(c, p, listOf(18f to 668f, 92f to 600f, 452f to 600f, 388f to 668f),
-            Color.rgb(124, 40, 210), Color.rgb(66, 12, 130))
-        banner(c, p, listOf(742f to 668f, 820f to 600f, 1268f to 600f, 1196f to 668f),
-            Color.rgb(255, 200, 20), Color.rgb(240, 150, 0))
-        drawTeamName(c, p, a, 232f, 634f, 350f, 60f, Color.WHITE)
-        drawTeamName(c, p, b, 1006f, 634f, 400f, 60f, Color.rgb(30, 22, 4))
-    }
-
-    /** Design 4 Shield VS (v6.35, Askar ki bheji photo): neela shield
-     *  baayein, laal daayein, beech me sunehra VS. Photo par TEAM A /
-     *  TEAM B likha hai — uske upar matching panel me connected match
-     *  ki asli team ke naam bharte hain, naam badalta rehta hai. */
-    private fun shieldNames(c: Canvas, p: Paint, a: String, b: String) {
-        shieldPanel(c, p, 52f, Color.rgb(0, 140, 255), Color.rgb(0, 40, 150))
-        shieldPanel(c, p, 780f, Color.rgb(255, 60, 60), Color.rgb(150, 0, 20))
-        drawTeamName(c, p, a, 274f, 398f, 396f, 94f, Color.WHITE)
-        drawTeamName(c, p, b, 1002f, 398f, 396f, 94f, Color.WHITE)
-    }
-
-    private fun shieldPanel(c: Canvas, p: Paint, x: Float, top: Int, bottom: Int) {
-        val rect = RectF(x, 248f, x + 448f, 548f)
-        p.shader = LinearGradient(0f, rect.top, 0f, rect.bottom,
-            intArrayOf(Color.rgb(6, 18, 48), top, bottom),
-            floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
-        p.style = Paint.Style.FILL
-        c.drawRoundRect(rect, 34f, 34f, p)
-        p.shader = null
-        p.style = Paint.Style.STROKE
-        p.strokeWidth = 6f
-        p.color = top
-        c.drawRoundRect(rect, 34f, 34f, p)
-        p.style = Paint.Style.FILL
-    }
-
-    private fun tournamentPill(c: Canvas, p: Paint, tour: String) {
-        p.shader = null; p.style = Paint.Style.FILL
-        p.typeface = bold(); p.textAlign = Paint.Align.CENTER
-        fit(p, tour, 520f, 38f)
-        val w = p.measureText(tour) + 56f
-        p.color = Color.argb(215, 7, 22, 41)
-        c.drawRoundRect(RectF(640f - w / 2, 146f, 640f + w / 2, 198f), 26f, 26f, p)
-        p.color = Color.rgb(255, 198, 25)
-        c.drawText(tour, 640f, 183f, p)
+    private fun panel(c: Canvas, p: Paint, pts: FloatArray, top: Int, bottom: Int) {
+        val path = Path().apply { moveTo(pts[0], pts[1]); var i = 2; while (i < 8) { lineTo(pts[i], pts[i+1]); i += 2 }; close() }
+        p.shader = LinearGradient(0f, pts[1], 0f, pts[5], top, bottom, Shader.TileMode.CLAMP)
+        p.style = Paint.Style.FILL; c.drawPath(path, p); p.shader = null
+        p.style = Paint.Style.STROKE; p.strokeWidth = 4f; p.color = Color.rgb(255,210,70)
+        c.drawLine(pts[0], pts[1], pts[2], pts[3], p); p.style = Paint.Style.FILL
     }
 }

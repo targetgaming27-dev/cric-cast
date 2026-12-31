@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cric Cast Strip</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700;800&display=swap" rel="stylesheet">
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{background:transparent;overflow:hidden;font-family:'Barlow Condensed','Arial Narrow',sans-serif;font-weight:700;text-transform:uppercase;color:#fff}
+#wrap{position:fixed;left:0;bottom:0;width:1920px;height:130px;transform-origin:left bottom}
+.p{position:absolute;top:2px;height:126px;white-space:nowrap}
+#team{left:0;width:440px;background:linear-gradient(#1172ee,#064fbb);clip-path:polygon(0 0,436px 0,400px 100%,0 100%)}
+#score{left:408px;width:248px;background:#f4f7fc;color:#0a1f4d;text-align:center;clip-path:polygon(36px 0,100% 0,212px 100%,0 100%)}
+#players{left:624px;width:645px;background:linear-gradient(#0d2250,#06122e);clip-path:polygon(36px 0,100% 0,609px 100%,0 100%)}
+#over{left:1241px;width:448px;background:linear-gradient(#1172ee,#064fbb);clip-path:polygon(36px 0,100% 0,412px 100%,0 100%)}
+#chase{left:1661px;width:255px;background:linear-gradient(#ffab2b,#f58a00);color:#08183d;text-align:center;clip-path:polygon(36px 0,100% 0,219px 100%,0 100%)}
+span,div.t{position:absolute;line-height:1}
+#short{left:42px;top:32px;width:106px;height:62px;border-radius:12px;background:#fff;color:#0a1f4d;font-size:48px;font-weight:800;display:flex;align-items:center;justify-content:center}
+#name{left:166px;top:24px;width:230px;font-size:38px;line-height:41px;white-space:normal}
+#runs{left:0;right:0;top:10px;font-size:80px;font-weight:800}
+#overs{left:0;right:0;top:84px;font-size:33px;color:#0a57c9}
+.bat{position:absolute;left:44px;width:350px;height:46px;font-size:40px}
+.bat .n{left:0;max-width:180px;overflow:hidden;text-overflow:ellipsis}
+.bat .r{left:188px;width:64px;text-align:center}
+.bat .b{left:254px;top:6px;font-size:32px;color:#8ec5ff}
+.star::after{content:" *";color:#ffc21c}
+#line{left:378px;top:10px;width:5px;height:108px;background:#2e7cf0;transform:skewX(-16deg)}
+#bowler{left:398px;width:218px;top:24px;font-size:38px;text-align:center;overflow:hidden;text-overflow:ellipsis}
+#fig{left:398px;width:218px;top:72px;font-size:40px;text-align:center;color:#8ec5ff}
+#ot{left:36px;right:36px;top:10px;font-size:28px;text-align:center;letter-spacing:2px}
+#balls{position:absolute;left:36px;width:376px;top:53px;height:56px;display:flex;gap:7px;justify-content:center;align-items:center}
+.ball{flex:0 1 56px;aspect-ratio:1;border-radius:50%;border:3px solid #cfe4ff;display:flex;align-items:center;justify-content:center;font-size:30px;min-width:0}
+.ball.done{background:#fff;color:#0a1f4d;border-color:#fff}
+.ball.four{background:#22c55e;border-color:#22c55e;color:#fff}
+.ball.six{background:#ffab2b;border-color:#ffab2b;color:#08183d}
+.ball.wkt{background:#e5252a;border-color:#e5252a;color:#fff}
+#c1{left:20px;right:0;top:25px;font-size:48px;font-weight:800}
+#c2{left:8px;right:0;top:82px;font-size:35px}
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div class="p" id="team"><span id="short"></span><div class="t" id="name"></div></div>
+  <div class="p" id="score"><div class="t" id="runs"></div><div class="t" id="overs"></div></div>
+  <div class="p" id="players">
+    <div class="bat" style="top:20px"><span class="n" id="n0"></span><span class="r" id="r0"></span><span class="b" id="b0"></span></div>
+    <div class="bat" style="top:70px;left:30px"><span class="n" id="n1"></span><span class="r" id="r1"></span><span class="b" id="b1"></span></div>
+    <div class="t" id="line"></div><div class="t" id="bowler"></div><div class="t" id="fig"></div>
+  </div>
+  <div class="p" id="over"><div class="t" id="ot">This Over</div><div id="balls"></div></div>
+  <div class="p" id="chase"><div class="t" id="c1"></div><div class="t" id="c2"></div></div>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const set = (id, v) => $(id).textContent = v;
+
+function updateStrip(d){
+  set('short', d.short); set('name', d.name);
+  set('runs', d.runs + '/' + d.wickets); set('overs', d.overs + ' Overs');
+  d.batters.slice(0,2).forEach((p,i)=>{
+    set('n'+i, p.name); set('r'+i, p.runs); set('b'+i, '(' + p.balls + ')');
+    $('n'+i).classList.toggle('star', !!p.striker);
+  });
+  set('bowler', d.bowler.name); set('fig', d.bowler.figures);
+
+  const box = $('balls');
+  box.textContent = '';
+  const total = Math.max(6, d.thisOver.length);
+  for(let i=0;i<total;i++){
+    const v = d.thisOver[i];
+    const el = document.createElement('div');
+    el.className = 'ball';
+    if(v !== undefined){
+      const s = String(v).toUpperCase();
+      el.textContent = s;
+      el.classList.add(s==='4'?'four' : s==='6'?'six' : s.includes('W') && !s.includes('WD') ? 'wkt' : 'done');
+    }
+    box.appendChild(el);
+  }
+
+  if(d.target){
+    set('c1', 'Need ' + Math.max(0, d.target - d.runs));
+    set('c2', d.ballsLeft + ' Balls');
+  } else {
+    const [o,b=0] = String(d.overs).split('.').map(Number);
+    const balls = o*6 + b;
+    set('c1', 'CRR');
+    set('c2', balls ? (d.runs*6/balls).toFixed(2) : '0.00');
+  }
+}
+
+function fit(){ $('wrap').style.transform = 'scale(' + innerWidth/1920 + ')'; }
+addEventListener('resize', fit); fit();
+
+// Sample data: ise apne match ke data se badlein
+updateStrip({
+  short:'NW', name:'Nalendi Warriors',
+  runs:5, wickets:2, overs:'0.5',
+  batters:[{name:'Kapil',runs:0,balls:0,striker:true},{name:'Mota',runs:0,balls:0}],
+  bowler:{name:'Vijay Rajput', figures:'2/0 (0.5)'},
+  thisOver:['W','4B','0','W','1B'],   // sirf udaharan
+  target:37, ballsLeft:31           // pehli pari mein target:0
+});
+</script>
+</body>
+</html>

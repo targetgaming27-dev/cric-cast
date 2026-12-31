@@ -221,7 +221,7 @@ object YouTubeLive {
         val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
             ?.bufferedReader()?.use { it.readText() } ?: "{}"
         conn.disconnect()
-        val j = JSONObject(text)
+        val j = if (text.isBlank()) JSONObject() else JSONObject(text)
         if (code !in 200..299) {
             val msg = j.optJSONObject("error")?.optString("message") ?: "HTTP $code"
             throw IllegalStateException("YouTube API: $msg")
@@ -489,5 +489,25 @@ object YouTubeLive {
                 accessToken
             )
         } catch (_: Exception) { /* auto-stop handles it */ }
+    }
+
+    /** v9.5: Resume Stream list se END — asal YouTube par band.
+     *  Chalti/testing live transition=complete se band hoti hai;
+     *  abhi shuru na hui (ready/created) live delete hoti hai,
+     *  kyunki complete transition us par chalta nahi. Galti par
+     *  exception upar jata hai taaki app jhootha "ended" na bole.
+     *  Blocking. */
+    fun endBroadcast(accessToken: String, broadcastId: String,
+                     lifeCycleStatus: String) {
+        val id = URLEncoder.encode(broadcastId, "UTF-8")
+        when (lifeCycleStatus) {
+            "live", "liveStarting", "testing", "testStarting" -> api(
+                "POST",
+                "liveBroadcasts/transition?broadcastStatus=complete" +
+                    "&id=$id&part=status",
+                accessToken
+            )
+            else -> api("DELETE", "liveBroadcasts?id=$id", accessToken)
+        }
     }
 }

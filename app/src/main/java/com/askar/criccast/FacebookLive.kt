@@ -150,7 +150,7 @@ object FacebookLive {
         val streamUrl = j.optString("secure_stream_url")
             .ifBlank { j.optString("stream_url") }
         if (streamUrl.isBlank())
-            throw IllegalStateException("Facebook live URL nahi mila")
+            throw IllegalStateException("Facebook live URL not found")
         return Broadcast(j.optString("id"), streamUrl)
     }
 

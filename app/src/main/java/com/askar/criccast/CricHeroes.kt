@@ -80,6 +80,9 @@ object CricHeroes {
         var needBalls: Int = -1,
         var targetExplicit: Boolean = false,
         var strikerKnown: Boolean = false,
+        // v10.0 (Askar): batting team pakki pehchan se mili ya
+        // sirf default guess hai. Guess se team naam nahi badlega.
+        var teamKnown: Boolean = false,
         var inningsBreak: Boolean = false,
         var opponentRuns: Int = -1,
         var opponentWickets: Int = -1,
@@ -175,7 +178,7 @@ object CricHeroes {
      */
     fun resolve(pasted: String): ResolvedMatch {
         val url = extractUrl(pasted)
-            ?: throw IllegalArgumentException("Link nahi mila — poora CricHeroes link paste karo")
+            ?: throw IllegalArgumentException("Link not found — paste the full CricHeroes link")
         var scorecard = url
         var titleTeams = "" to ""
         if (!url.contains("/scorecard/") || url.contains("chshare.link")) {
@@ -194,11 +197,11 @@ object CricHeroes {
             ).map { it.replace("&amp;", "&").replace("\\u0026", "&") }
             scorecard = candidates.firstOrNull { it.contains("/scorecard/") }
                 ?: throw IllegalStateException(
-                    "Match link resolve nahi hua — link dobara copy karke paste karo"
+                    "Match link could not be opened — copy and paste it again"
                 )
         }
         val id = Regex("""/scorecard/(\d+)""").find(scorecard)?.groupValues?.get(1)
-            ?: throw IllegalStateException("Match ID nahi mila — ye scorecard link nahi lagta")
+            ?: throw IllegalStateException("Match ID not found — this does not look like a scorecard link")
         // Slug teams are exact; title teams can be mangled ("king vs of navinal").
         val slugTeams = teamsFromSlug(scorecard)
         val teamA = slugTeams.first.ifBlank { titleTeams.first }
@@ -481,6 +484,13 @@ object CricHeroes {
                 mentions(teamA) && !mentions(teamB) -> false
                 else -> false
             }
+            // Pakki pehchan: NEED line ya score se pehle sirf ek
+            // team ka naam. Dono/koi nahi = guess, lock nahi hoga.
+            out.teamKnown =
+                (need != null &&
+                    (mentionsIn(needBefore, teamB, teamA) xor
+                        mentionsIn(needBefore, teamA, teamB))) ||
+                (mentions(teamB) xor mentions(teamA))
             // Break par pick pehli pari hai, batting dusri team karegi.
             val battingIsB = if (out.inningsBreak) !pickIsB else pickIsB
             out.battingTeam = if (battingIsB) teamB else teamA
@@ -814,12 +824,33 @@ object CricHeroes {
             }
         }
         // JSON (__NEXT_DATA__): striker/non-striker/bowler objects.
-        fun jsonName(key: String): String =
-            Regex(""""$key"\s*:\s*\{[^}]*?"(?:player_name|name)"\s*:\s*"([^"]{2,40})"""")
-                .find(joined)?.groupValues?.get(1)?.trim() ?: ""
-        fun jsonNum(key: String, field: String): Int =
-            Regex(""""$key"\s*:\s*\{[^}]*?"$field"\s*:\s*"?(\d{1,3})""")
-                .find(joined)?.groupValues?.get(1)?.toIntOrNull() ?: -1
+        // v10.0: batter object ke andar nested player object ho
+        // sakta hai — poora object brace mila kar padho, pehle
+        // } par rukne se naam/figures chhoot jate the.
+        fun jsonObj(key: String): String {
+            val jt = joined.replace("\\\"", "\"")
+            val m = Regex("\"$key\"\\s*:\\s*\\{").find(jt) ?: return ""
+            var depth = 0; var j = m.range.last
+            while (j < jt.length) {
+                when (jt[j]) {
+                    '{' -> depth++
+                    '}' -> { depth--
+                        if (depth == 0) return jt.substring(m.range.last, j + 1) }
+                }
+                j++
+            }
+            return ""
+        }
+        fun jsonName(key: String): String {
+            val obj = jsonObj(key); if (obj.isBlank()) return ""
+            return Regex(""""(?:player_name|full_name|playerName|fullName|name)"\s*:\s*"([^"]{2,40})"""")
+                .find(obj)?.groupValues?.get(1)?.trim() ?: ""
+        }
+        fun jsonNum(key: String, field: String): Int {
+            val obj = jsonObj(key); if (obj.isBlank()) return -1
+            return Regex(""""$field"\s*:\s*"?(\d{1,3})"""")
+                .find(obj)?.groupValues?.get(1)?.toIntOrNull() ?: -1
+        }
         // v6.55: ek batter table se mila ho to dusra JSON se bharo;
         // pehle batter1 hote hi ye route band ho jata tha aur
         // dusra batsman '-' reh jata tha (Askar screenshot).
@@ -842,9 +873,11 @@ object CricHeroes {
                 return -1
             }
             val sKeys = listOf("striker", "current_batter", "currentBatter",
-                "batter1", "batsman1", "batter_1")
+                "batter1", "batsman1", "batter_1", "striker_batter",
+                "strikerBatter", "batting_player")
             val nKeys = listOf("non_striker", "nonStriker", "batter2",
-                "batsman2", "batter_2")
+                "batsman2", "batter_2", "non_striker_batter",
+                "nonStrikerBatter")
             val rFields = listOf("runs", "batting_runs", "runs_scored", "score")
             val bFields = listOf("balls", "balls_faced", "ball_faced")
             val sn = jName(*sKeys.toTypedArray())
@@ -992,6 +1025,52 @@ object CricHeroes {
             val bowler = bm?.groupValues?.get(1)?.trim() ?: ""
             val commBatter = bm?.groupValues?.get(2)?.trim() ?: ""
             commBalls.add(CommBall(ov, bl, code, bowler, commBatter))
+        }
+        // v10.0: commentary JSON objects (over/ball/runs/bowler/
+        // batter naam wale) — text na mile to yahi se this-over
+        // aur batsman/bowler naam aayenge.
+        run {
+            val jt = joined.replace("\\\"", "\"")
+            for (om in Regex("""\{[^{}]{10,700}\}""").findAll(jt)) {
+                val o = om.value
+                fun num(vararg keys: String): Int? {
+                    for (k in keys) Regex(
+                        """"$k"\s*:\s*"?(\d{1,3})"""",
+                        RegexOption.IGNORE_CASE).find(o)
+                        ?.groupValues?.get(1)?.toIntOrNull()
+                        ?.let { return it }
+                    return null
+                }
+                fun str(vararg keys: String): String {
+                    for (k in keys) Regex(
+                        """"$k"\s*:\s*"([^"]{2,40})"""",
+                        RegexOption.IGNORE_CASE).find(o)
+                        ?.groupValues?.get(1)?.trim()
+                        ?.takeIf { it.isNotBlank() }?.let { return it }
+                    return ""
+                }
+                val ov = num("over_number", "overNumber", "over_no") ?: continue
+                val bl = num("ball_number", "ballNumber", "ball_no",
+                    "ball_in_over") ?: continue
+                if (ov !in 0..50 || bl !in 1..6) continue
+                val bowler = str("bowler_name", "bowlerName")
+                val batter = str("batter_name", "batterName",
+                    "striker_name", "batsman_name")
+                val low = o.lowercase()
+                val code = when {
+                    low.contains("\"is_wicket\":true") ||
+                        low.contains("\"wicket\":true") ||
+                        num("wickets", "wicket") == 1 -> "W"
+                    low.contains("wide") -> "WD"
+                    low.contains("no_ball") || low.contains("noball") ||
+                        low.contains("no ball") -> "NB"
+                    else -> (num("runs_scored", "runs", "run") ?: continue)
+                        .takeIf { it in 0..6 }?.toString() ?: continue
+                }
+                if (bowler.isBlank() && batter.isBlank() &&
+                    code != "W" && code != "WD" && code != "NB") continue
+                commBalls.add(CommBall(ov, bl, code, bowler, batter))
+            }
         }
         if (out.thisOver.isEmpty() && commBalls.isNotEmpty()) {
             // v5.2: 8.0 over pura — us over ki gendein 7.1..7.6 likhi
@@ -1480,9 +1559,12 @@ object CricHeroes {
             val needRunsMin = maxOf(batRuns, cardRuns)
             val batterStale = needRunsMin > out.runs ||
                 batBalls > out.legalBalls + nbCount ||
+                // v10.0: figures ek-do ball peeche hon to asal
+                // number hi dikhega, -1 karke nahi mitayenge.
+                // Bahut peeche (12+ ball) ho tabhi purana mana.
                 (out.wickets == 0 && pairKnown &&
-                    batBalls < out.legalBalls) ||
-                (cardComplete && cardBalls in 1 until out.legalBalls)
+                    batBalls < out.legalBalls - 12) ||
+                (cardComplete && cardBalls in 1 until out.legalBalls - 12)
             if (batterStale) {
                 val alt = distinct.filter { h ->
                     h.runs >= needRunsMin &&
@@ -1498,7 +1580,7 @@ object CricHeroes {
                     // figures "-" karo, galat number mat dikhao.
                     out.batter1Runs = -1; out.batter1Balls = -1
                     out.batter2Runs = -1; out.batter2Balls = -1
-                    if (cardComplete && cardBalls < out.legalBalls)
+                    if (cardComplete && cardBalls < out.legalBalls - 12)
                         out.scorecardBatters = emptyList()
                 }
             }
