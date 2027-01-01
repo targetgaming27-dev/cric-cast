@@ -21,8 +21,8 @@ android {
         applicationId = "com.askar.criccast"
         minSdk = 24
         targetSdk = 34
-        versionCode = 182
-        versionName = "10.1"
+        versionCode = 189
+        versionName = "10.8"
     }
 
     signingConfigs {

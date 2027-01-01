@@ -106,7 +106,10 @@ object CricHeroes {
         val t = text.lowercase()
         return t.contains("just a moment") || t.contains("verify you are human") ||
             t.contains("attention required") || t.contains("cf-challenge") ||
-            t.contains("checking your browser")
+            t.contains("checking your browser") ||
+            t.contains("cloudflare") ||
+            t.contains("सुरक्षा वेरिफ़िकेशन") ||
+            t.contains("वेरिफ़ाई कर रहा")
     }
 
     private fun fetch(url: String): Pair<String, String> {
@@ -292,6 +295,17 @@ object CricHeroes {
         joined = joined.replace(
             Regex("""(\d{1,3}/\d{1,2})\s*\n\s*(\d{1,3}(?:\.\d)?\s*(?:ov|overs?))""" ,
                 RegexOption.IGNORE_CASE), "$1 ($2)")
+        // v10.5 (Askar: score strip par nahi aa raha): page par
+        // score ke hisse alag-alag element me hote hain, innerText
+        // me "38\n/1\n4.0 Ov" jaisa toot kar aata hai — pehle
+        // pattern use pakad hi nahi pata tha, strip khaali rehti
+        // thi. Toote hisse jod kar asal score banao.
+        joined = joined
+            .replace(Regex("""(\d{1,3})\s*\n\s*/\s*(\d{1,2})\b"""), "$1/$2")
+            .replace(Regex("""(\d{1,3})/\s*\n\s*(\d{1,2})\b"""), "$1/$2")
+            .replace(Regex("""(\d{1,3}/\d{1,2})\s*\n\s*(\d{1,3}\.\d)\b"""), "$1 ($2 Ov)")
+            .replace(Regex("""(\d{1,3})\s*/\s*(\d{1,2})\s*\n\s*\(?\s*(\d{1,3}(?:\.\d)?)\s*(?:ov|overs?)""" ,
+                RegexOption.IGNORE_CASE), "$1/$2 ($3 Ov)")
 
         // --- Score patterns (case-insensitive; several shapes) ---
         data class Hit(val runs: Int, val wkts: Int, val balls: Int,
@@ -384,12 +398,27 @@ object CricHeroes {
         if (hits.isEmpty()) {
             // v3.8: score and overs in separate elements, e.g.
             // "Coastal Warriors\n22/0\n2.3 Ov\nCRR: 8.80"
-            val sm = Regex("""(\d{1,3})/(\d{1,2})\b""").find(joined)
-            val om = Regex("""\(?\s*(\d{1,3}\.\d)\s*(?:ov|overs?)\b""",
-                RegexOption.IGNORE_CASE).find(joined)
-            if (sm != null && om != null && sm.groupValues[2].toInt() <= 10) {
-                hits.add(Hit(sm.groupValues[1].toInt(), sm.groupValues[2].toInt(),
-                    oversToBalls(om.groupValues[1]), 0, sm.range.first, src = 2))
+            // v10.5: page par pehla "x/y" tarikh ya kuch aur ho
+            // sakta hai — wahi score lo jiske paas overs ya team
+            // naam ho, warna asal score chhoot jata tha.
+            val omAll = Regex("""\(?\s*(\d{1,3}\.\d)\s*(?:ov|overs?)\b""",
+                RegexOption.IGNORE_CASE).findAll(joined).toList()
+            val smAll = Regex("""(\d{1,3})/(\d{1,2})\b""")
+                .findAll(joined).filter { it.groupValues[2].toInt() <= 10 }
+                .toList()
+            val near = smAll.firstOrNull { sm ->
+                omAll.any {
+                    kotlin.math.abs(it.range.first - sm.range.first) < 120
+                } || listOf(teamA, teamB).any { t -> t.isNotBlank() &&
+                    joined.substring(maxOf(0, sm.range.first - 160),
+                        sm.range.first).contains(t, true) }
+            } ?: smAll.firstOrNull()
+            val om = near?.let { sm -> omAll.minByOrNull {
+                kotlin.math.abs(it.range.first - sm.range.first) } }
+            if (near != null && om != null) {
+                hits.add(Hit(near.groupValues[1].toInt(),
+                    near.groupValues[2].toInt(),
+                    oversToBalls(om.groupValues[1]), 0, near.range.first, src = 2))
             }
         }
         val distinct = hits.distinctBy { Triple(it.runs, it.wkts, it.balls) }
@@ -411,7 +440,17 @@ object CricHeroes {
         // (team naam aa gaya, score 0/0, BATTER 1 — Askar ka screenshot).
         // Ab all-zero hit kabhi nahi chuna jata jab koi asli hit ho, aur
         // dikhai dene wala text JSON se upar rakha jata hai.
-        val real = distinct.filter { it.runs > 0 || it.wkts > 0 || it.balls > 0 }
+        // v10.4 (Askar recording: match connect, title/thumbnail
+        // auto, par strip khaali): match shuru par page par dikhai
+        // dene wala "0/0 (0.0 Ov)" asal score hai — use fenkne se
+        // strip tab tak khaali rehti thi jab tak pehla run/wicket
+        // na aaye. Sirf JSON placeholder zero (src=1, dusri pari
+        // ka khaali object) ab bhi nahi chuna jayega.
+        val nonZero = distinct.filter {
+            it.runs > 0 || it.wkts > 0 || it.balls > 0 }
+        val real = nonZero.ifEmpty {
+            distinct.filter { it.src == 0 }
+        }
         val breakNow = Regex("(?i)innings\\s+break").containsMatchIn(joined)
         if (real.isNotEmpty()) {
             val pool = real.filter { it.src == real.minOf { h -> h.src } }

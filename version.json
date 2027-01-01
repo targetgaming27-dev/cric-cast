@@ -1,6 +1,6 @@
 {
-  "apkUrl": "https://github.com/targetgaming27-dev/cric-cast/releases/download/v10.1/CricCast-v10.1.apk",
-  "notes": "CRIC CAST v10.1 update available. Small notifications, strip selected message, score and team name fixes, privacy policy update.",
-  "versionCode": 182,
-  "versionName": "10.1"
+  "apkUrl": "https://github.com/targetgaming27-dev/cric-cast/releases/download/v10.8/CricCast-v10.8.apk",
+  "notes": "CRIC CAST v10.8 update available. Score update and verify-box fixes, Replay card, end screen and notification fixes.",
+  "versionCode": 189,
+  "versionName": "10.8"
 }

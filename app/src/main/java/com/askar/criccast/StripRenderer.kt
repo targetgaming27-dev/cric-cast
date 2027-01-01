@@ -98,10 +98,6 @@ object StripRenderer {
     /** v8.2 (Askar): strip par logo mat lagao — strip pehle
      *  jaisi, purana CricCast text hi rahega. */
 
-    // v6.53 (Askar): har strip ke matching REPLAY card (blast
-    // design photo wale hi PNG). Design number -> card bitmap.
-    @Volatile var replayCardBitmaps: Map<Int, Bitmap> = emptyMap()
-
     // v6.48: asal file bilkul same, sirf screen par bahar wala
     // safed background aur halki black kinari transparent dikhegi;
     // peeli border halki-patli waisi hi rahegi.
@@ -418,7 +414,10 @@ object StripRenderer {
             // v6.30: full list ke liye card uncha (upar-neeche
             // kam khali), chaudi wahi ~80% beech me.
             // v6.42 professional design: scoreboard upar, strip neeche
-            drawScorecard(c, RectF(w * 0.085f, h * 0.030f, w * 0.915f, h * 0.720f),
+            // v10.2 (Askar confirm photo): T scoreboard chota —
+            // ~73% chauda, upar se saaf dikhe, neeche strip tak
+            // camera dikhe. Sab 5 strips par yahi naap.
+            drawScorecard(c, RectF(w * 0.135f, h * 0.070f, w * 0.865f, h * 0.660f),
                 state, scorecard, theme)
             val scMargin = when (stripDesign) { 12 -> w * 0.10f; 19 -> 0f; else -> w * 0.014f }
             val scStripH = when (stripDesign) {
@@ -474,18 +473,19 @@ object StripRenderer {
         val bottom = h * 0.905f
         val stripTop = bottom - stripH
         if (cards.isNotEmpty()) {
-            drawPlayerCards(c, w, h, margin, stripTop - h * 0.024f, cards, theme)
+            // v10.2 (Askar confirm photo): B card strip ke paas
+            // neeche, par strip se takraye nahi — beech me saaf
+            // gap. Sab 5 strips par yahi position.
+            drawPlayerCards(c, w, h, margin, stripTop - h * 0.040f, cards, theme)
         }
 
         if (stripDesign == 19) drawBlueStripBitmap(c,
             RectF(stripMargin, stripTop, w - stripMargin, stripTop + stripH))
         else drawStrip(c, RectF(stripMargin, stripTop, w - stripMargin, stripTop + stripH), state, theme)
         // v5.7: event design strip ke upar aata hai, strip dhakta nahi.
-        // v6.53 (Askar): REPLAY pehle likha hua blast card aayega
-        // (strip ke matching rang me), fir replay video chalega.
-        // FOUR/SIX/WICKET card pehle wale hi hain, badle nahi.
-        if (eventText == "REPLAY") drawReplayCard(c, w, h, eventProgress)
-        else if (eventText.isNotBlank()) drawEvent(c, w, h, stripTop, eventText, eventSub, eventColor, eventProgress)
+        // v10.3 (Askar final): REPLAY card bhi FOUR/SIX/WICKET
+        // wale hi exact design me — wahi drawEvent, gold Design 1.
+        if (eventText.isNotBlank()) drawEvent(c, w, h, stripTop, eventText, eventSub, eventColor, eventProgress)
         // v6.51 (Askar): jeet ho jaye to result strip ke theek upar
         // usi chaudi patti me likha rahe — har strip design me,
         // strip ka design badle bina. Event ke baad draw hai taaki
@@ -495,30 +495,6 @@ object StripRenderer {
                 w - stripMargin, stripTop - h * 0.006f), state)
 
         return bmp
-    }
-
-    /** v6.53: REPLAY blast card — chuni strip ke matching PNG,
-     *  beech me blast zoom ke saath, transparent background. */
-    private fun drawReplayCard(c: Canvas, w: Float, h: Float,
-                               progress: Float) {
-        val bmp = replayCardBitmaps[stripDesign] ?: return
-        val p = progress.coerceIn(0f, 1f)
-        val inP = (p / 0.35f).coerceIn(0f, 1f)
-        val ease = 1f - (1f - inP) * (1f - inP) * (1f - inP)
-        val scale = 0.45f + 0.55f * ease
-        val alpha = when {
-            p < 0.10f -> (p / 0.10f * 255).toInt()
-            p > 0.88f -> ((1f - p) / 0.12f * 255).toInt()
-            else -> 255
-        }.coerceIn(0, 255)
-        val dw = w * 0.92f * scale
-        val dh = dw * bmp.height / bmp.width
-        val left = (w - dw) / 2f
-        val top = h * 0.46f - dh / 2f
-        c.drawBitmap(bmp, null,
-            RectF(left, top, left + dw, top + dh),
-            Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-                .apply { this.alpha = alpha })
     }
 
     /**
@@ -555,6 +531,7 @@ object StripRenderer {
             "WICKET!" -> "W" to "Wicket!"
             "FIFTY!" -> "50" to "Fifty!"
             "CENTURY!" -> "100" to "Century!"
+            "REPLAY" -> "" to "Replay!"
             else -> "↺" to text
         }
         val bw = w * 0.83f
@@ -582,11 +559,44 @@ object StripRenderer {
             style = Paint.Style.STROKE; strokeWidth = maxOf(2f, w * 0.0018f) })
         val cy = (topY + bottomY) / 2
         listOf(left + blockW / 2, left + bw - blockW / 2).forEach { cx ->
-            val bp = paint(blockText, bh * 0.62f).apply {
-                this.alpha = alpha; textAlign = Paint.Align.CENTER }
-            var bs = bh * 0.62f
-            while (bp.measureText(badge) > blockW * 0.9f && bs > 10f) { bs *= 0.92f; bp.textSize = bs }
-            c.drawText(badge, cx, cy + bs * 0.36f, bp)
+            if (text == "REPLAY") {
+                // 4/6/W wali jagah par hi replay nishan: ghoomta
+                // teer + play, badge jitna hi bada.
+                val size = bh * 0.62f
+                val r = size * 0.34f
+                val iconPaint = paint(blockText, 1f).apply {
+                    this.alpha = alpha
+                    style = Paint.Style.STROKE
+                    strokeWidth = maxOf(3f, size * 0.075f)
+                    strokeCap = Paint.Cap.ROUND
+                }
+                c.drawArc(RectF(cx - r, cy - r, cx + r, cy + r),
+                    35f, 295f, false, iconPaint)
+                val endAngle = Math.toRadians(35.0)
+                val px = cx + r * kotlin.math.cos(endAngle).toFloat()
+                val py = cy + r * kotlin.math.sin(endAngle).toFloat()
+                val ah = size * 0.20f
+                val arrow = Path().apply {
+                    moveTo(px + ah * 0.55f, py - ah * 0.15f)
+                    lineTo(px - ah * 0.45f, py - ah * 0.55f)
+                    lineTo(px - ah * 0.15f, py + ah * 0.55f)
+                    close()
+                }
+                c.drawPath(arrow, fill(blockText))
+                val play = Path().apply {
+                    moveTo(cx - size * 0.114f, cy - size * 0.19f)
+                    lineTo(cx - size * 0.114f, cy + size * 0.19f)
+                    lineTo(cx + size * 0.186f, cy)
+                    close()
+                }
+                c.drawPath(play, fill(blockText))
+            } else {
+                val bp = paint(blockText, bh * 0.62f).apply {
+                    this.alpha = alpha; textAlign = Paint.Align.CENTER }
+                var bs = bh * 0.62f
+                while (bp.measureText(badge) > blockW * 0.9f && bs > 10f) { bs *= 0.92f; bp.textSize = bs }
+                c.drawText(badge, cx, cy + bs * 0.36f, bp)
+            }
         }
         val tp = paint(pal.accent, bh * 0.44f).apply {
             this.alpha = alpha; textAlign = Paint.Align.CENTER }
@@ -943,11 +953,16 @@ object StripRenderer {
         fitText(c, "CricCast", fx(1730f), fy(61f), fw(100f), accent, fs(28f), Paint.Align.CENTER)
 
         if (!s.scoreStarted) {
-            // score na aaya ho to box khali saaf, fake score nahi;
-            // sirf short box me CC aur team jagah CRICCAST
+            // v10.5: score na aaya ho to fake score nahi, par
+            // connect hue match ka asal team naam strip par
+            // dikhega — khaali CC wali strip se Askar ko lagta
+            // tha match juda hi nahi.
             c.drawRoundRect(RectF(fx(38f), fy(30f), fx(108f), fy(72f)), fs(8f), fs(8f), paint(accent, 1f))
-            fitText(c, "CC", fx(73f), fy(52f) + fs(10f), fw(64f), dark, fs(29f), Paint.Align.CENTER)
-            fitText(c, "CRICCAST", fx(122f), fy(52f) + fs(11f), fw(225f), Color.WHITE, fs(31f))
+            val knownTeam = s.teamName.trim().uppercase(Locale.ROOT)
+            fitText(c, if (knownTeam.isBlank()) "CC" else teamShort(knownTeam),
+                fx(73f), fy(52f) + fs(10f), fw(64f), dark, fs(29f), Paint.Align.CENTER)
+            fitText(c, knownTeam.ifBlank { "CRICCAST" },
+                fx(122f), fy(52f) + fs(11f), fw(225f), Color.WHITE, fs(31f))
             return
         }
         // short name box + team naam, file jagah
@@ -1107,7 +1122,12 @@ object StripRenderer {
         }
         fitText(c, "CricCast", fx(1815f), fy(88f), fw(170f),
             Color.rgb(255, 196, 0), fs(40f), Paint.Align.CENTER)
-        if (!s.scoreStarted) return // saaf khali, fake score nahi
+        if (!s.scoreStarted) {
+            // v10.5: score se pehle asal team naam dikhega
+            if (s.teamName.isNotBlank()) drawTeamName(c, s.teamName,
+                RectF(fx(38f), fy(22f), fx(312f), fy(120f)), Color.WHITE, fs(40f))
+            return
+        }
         val ink = Color.rgb(23, 10, 51)
         val cyan = Color.rgb(87, 216, 245)
         val muted = Color.rgb(210, 190, 255)
@@ -1632,7 +1652,10 @@ object StripRenderer {
         // v6.56 (Askar): ek time par ek hi card saaf dikhega,
         // card ek ke upar ek overlap nahi honge.
         val oneCard = cards.takeLast(1)
-        var bottom = min(cardsBottom, h * 0.60f)
+        // v10.2: purana 60% wala cap hata — card ab strip ke
+        // theek upar gap ke saath baithega (cardsBottom caller
+        // stripTop se gap rakh kar deta hai).
+        var bottom = cardsBottom
         // v5.3 (Askar photo): card poori screen me mat failao — photo
         // jitna hi beech me rakho, aas-paas camera dikhe.
         val cardW = w * 0.68f

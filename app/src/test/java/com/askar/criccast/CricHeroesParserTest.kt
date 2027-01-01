@@ -304,7 +304,10 @@ class CricHeroesParserTest {
             This Over 4 0 0 6 0 0
         """.trimIndent(), "Joravarnagar XI", "Team B")
         assertEquals(31, p.runs); assertEquals(12, p.legalBalls)
-        assertEquals(-1, p.batter1Runs); assertEquals(-1, p.batter2Balls)
+        // v10.0: figures kuch ball peeche hon to asal number
+        // dikhega, -1 karke nahi mitaya jayega (12+ ball peeche
+        // ho tabhi purana mana jata hai).
+        assertEquals(1, p.batter1Runs); assertEquals(7, p.batter2Balls)
         assertEquals(listOf("4","0","0","6","0","0"), p.thisOver)
         assertEquals("Rishi Mavani", p.bowlerName)
         assertEquals(0, p.bowlerBalls)
@@ -323,7 +326,7 @@ class CricHeroesParserTest {
             This Over 1
         """.trimIndent(), "Joravarnagar XI", "Team B")
         assertEquals(32, p.runs); assertEquals(13, p.legalBalls)
-        assertEquals(-1, p.batter1Runs); assertEquals(-1, p.batter2Balls)
+        assertEquals(1, p.batter1Runs); assertEquals(7, p.batter2Balls)
         assertEquals(listOf("1"), p.thisOver)
         assertEquals("Rishi Mavani", p.bowlerName)
         assertEquals(-1, p.bowlerBalls); assertEquals(-1, p.bowlerRuns)
@@ -494,11 +497,64 @@ class CricHeroesParserTest {
         assertEquals(12, p.bowlerRuns); assertEquals(16, p.bowlerBalls)
     }
 
+    @Test fun visibleZeroZeroStartScoreAccepted() {
+        // v10.4 Askar recording: match connect, title auto, par
+        // strip khaali — page par dikhai dene wala 0/0 asal
+        // start score hai, strip par team + 0/0 aana chahiye.
+        val p = CricHeroes.parseScore("""
+            Harish Jangid Club Siyani 0/0 (0.0 Ov)
+            Batters
+            Aman Kumar* 0 0
+            Vikram Das 0 0
+        """.trimIndent(), "Harish Jangid Club Siyani", "Jcc Ramsar")
+        assertEquals(true, p.hasScore)
+        assertEquals(0, p.runs); assertEquals(0, p.legalBalls)
+        assertEquals("Harish Jangid Club Siyani", p.battingTeam)
+    }
+
+    @Test fun jsonZeroPlaceholderAloneRejected() {
+        // Dusri pari ka khaali JSON object score nahi hai.
+        val p = CricHeroes.parseScore(
+            """{"totalRun":0,"totalWicket":0,"oversPlayed":0}""",
+            "Team A", "Team B")
+        assertEquals(false, p.hasScore)
+    }
+
+    @Test fun visibleZeroDoesNotHideRealJsonScore() {
+        val p = CricHeroes.parseScore(
+            "Team A 0/0 (0.0 Ov)\n" +
+            """{"totalRun":12,"totalWicket":0,"oversPlayed":1.2}""",
+            "Team A", "Team B")
+        assertEquals(12, p.runs); assertEquals(8, p.legalBalls)
+    }
+
     @Test fun jsonBowlerNameOnlyDoesNotEraseFigures() {
         val p = CricHeroes.parseScore(
             "Team A 34/3 (9.2 Ov)\nBowlers\nRaj 2.2 0 11 1 4.71\n" +
             "{\"current_bowler\":{\"name\":\"Raj\"}}",
             "Team A", "Team B")
         assertEquals(11, p.bowlerRuns); assertEquals(14, p.bowlerBalls)
+    }
+
+    @Test fun splitScoreElementsJoined() {
+        // v10.5 Askar: score strip par nahi aa raha tha — page
+        // par score ke hisse alag element me toot kar aate hain.
+        val p = CricHeroes.parseScore("""
+            Harish Jangid Club Siyani
+            38
+            /1
+            4.0 Ov
+            CRR 9.50
+        """.trimIndent(), "Harish Jangid Club Siyani", "Jcc Ramsar")
+        assertEquals(true, p.hasScore)
+        assertEquals(38, p.runs); assertEquals(1, p.wickets)
+        assertEquals(24, p.legalBalls)
+    }
+
+    @Test fun splitScoreSlashLineJoined() {
+        val p = CricHeroes.parseScore(
+            "Team A\n52/\n4\n(7.4 Ov)", "Team A", "Team B")
+        assertEquals(52, p.runs); assertEquals(4, p.wickets)
+        assertEquals(46, p.legalBalls)
     }
 }

@@ -229,11 +229,16 @@ class MainActivity : Activity(), ConnectChecker {
     private var lastChPollAt = 0L // v6.73 watchdog: poll ruke to phir chalu
     private var lastChSignature = ""
     private var chConnecting = false
+    private var chNoScoreToastShown = false // v10.4: ek baar notice
     private var chDebug = "" // v3.8: last fetch/page result, shown on screen
     private var chPageLoadedAt = 0L // v4.6: last WebView page load time
     private var chConnectAt = 0L
     private var chDirectBlocked = 0 // v4.6: direct fetch CF-block count
     private var chDirectBlockedAt = 0L
+    private var chBlockedAt = 0L // v10.6: score page block kab mila
+    private var chVerifyOverlay: FrameLayout? = null
+    private var chVerifyShownAt = 0L
+    private var chVerifyDismissedAt = 0L
     private var chLastDirectAt = 0L
     // v6.12: score badla kab — purana score chipke to page fresh load
     private var lastChChangeAt = 0L
@@ -306,7 +311,7 @@ class MainActivity : Activity(), ConnectChecker {
             val now = System.currentTimeMillis()
             lastChReloadAt = now
             chPageLoadedAt = now
-            wv.loadUrl(match.liveUrl + "?_cc=" + now)
+            wv.loadUrl(match.liveUrl)
         } catch (_: Throwable) {}
         chHandler.postDelayed({ extractChScore() }, 400)
         chHandler.postDelayed({ extractChScore() }, 1200)
@@ -336,28 +341,56 @@ class MainActivity : Activity(), ConnectChecker {
                     state.bowler.name.isBlank() ||
                     state.thisOver.isEmpty())
             if (detailMissing && now - chPageLoadedAt > 7_000 &&
-                now - lastChReloadAt > 9_000 &&
-                now - chConnectAt > 7_000) {
+                now - lastChReloadAt > 15_000 &&
+                now - chConnectAt > 15_000) {
                 val tabs = listOf(match.scorecardTabUrl,
                     match.commentaryUrl, match.summaryUrl,
                     match.liveUrl)
                 lastChReloadAt = now; chPageLoadedAt = now
                 chOnDetailTab = true
-                wv.loadUrl(tabs[chDetailTabIdx % tabs.size] +
-                    "?_cc=" + now)
+                wv.loadUrl(tabs[chDetailTabIdx % tabs.size])
                 chDetailTabIdx++
             } else if (!detailMissing && chOnDetailTab &&
                 now - lastChReloadAt > 9_000) {
                 chOnDetailTab = false
                 lastChReloadAt = now; chPageLoadedAt = now
-                wv.loadUrl(match.liveUrl + "?_cc=" + now)
+                wv.loadUrl(match.liveUrl)
             }
-            if (lastChScoreAt == 0L && now - chPageLoadedAt > 25_000 &&
-                now - chConnectAt > 25_000 && now - lastChReloadAt > 25_000) {
-                chTabFlip = !chTabFlip
+            // v10.7 (Askar screenshot): Cloudflare page
+            // baar-baar saamne aa raha tha. Ab page saamne
+            // bilkul nahi aayega — peeche wali WebView me
+            // hi check poora hoga. Block ke samay reload/
+            // fetch ki bheed band, warna check har baar
+            // naye sire se shuru ho jata tha.
+            val chVerifying = lastChScoreAt == 0L &&
+                chBlockedAt > 0 && now - chBlockedAt < 60_000
+            if (chVerifying) {
+                chDebug = "score page verifying"
+                // v10.8 (Askar): tick wala option wapas — page
+                // saamne aayega taaki woh box tick kar sake.
+                // Auto-check ko 3s mauka, fir ek hi baar saamne.
+                if (now - chBlockedAt > 3_000) showChVerifyPage()
+                updateChStatusLine()
+                return
+            }
+            if (lastChScoreAt == 0L &&
+                now - chPageLoadedAt > 45_000 &&
+                now - chConnectAt > 45_000 && now - lastChReloadAt > 45_000) {
+                // v10.6: tab har 20s ghumega — har 10s reload
+                // Cloudflare check ko baar-baar shuru karke
+                // score kabhi aane hi nahi deta tha.
+                val tabs = listOf(match.summaryUrl,
+                    match.scorecardTabUrl, match.commentaryUrl,
+                    match.liveUrl)
                 chPageLoadedAt = now
                 lastChReloadAt = now
-                wv.loadUrl(if (chTabFlip) match.summaryUrl else match.liveUrl)
+                wv.loadUrl(tabs[chDetailTabIdx % tabs.size])
+                chDetailTabIdx++
+                if (!chNoScoreToastShown &&
+                    now - chConnectAt > 15_000) {
+                    chNoScoreToastShown = true
+                    toast("Score not found yet — retrying")
+                }
             } else if (lastChScoreAt > 0 && lastChChangeAt > 0 &&
                 now - lastChChangeAt > 20_000 && now - lastChReloadAt > 20_000 &&
                 now - chPageLoadedAt > 20_000) {
@@ -368,7 +401,7 @@ class MainActivity : Activity(), ConnectChecker {
                 // live page cache-bust karke fresh load karo.
                 lastChReloadAt = now
                 chPageLoadedAt = now
-                wv.loadUrl(match.liveUrl + "?_cc=" + now)
+                wv.loadUrl(match.liveUrl)
             }
         } catch (_: Exception) { /* fetch path below still runs */ }
         fetchChDirect(match)
@@ -391,6 +424,9 @@ class MainActivity : Activity(), ConnectChecker {
                     if (state.thisOver.isEmpty()) "OV" else null
                 ).joinToString("/")
             lastChScoreAt > 0 -> "🔴 LIVE"
+            chBlockedAt > 0 &&
+                System.currentTimeMillis() - chBlockedAt < 60_000 ->
+                "⏳ Score page verifying — please wait"
             System.currentTimeMillis() - chConnectAt > 8_000 && chDebug.isNotBlank() ->
                 "⏳ Fetching match… · $chDebug"
             else -> "⏳ Fetching match…"
@@ -431,6 +467,7 @@ class MainActivity : Activity(), ConnectChecker {
     private var endAnimationRunning = false
     private val endAnimHandler = Handler(Looper.getMainLooper())
     private var endAnimPlayer: MediaPlayer? = null
+    private var endAnimWebView: WebView? = null
     // v6.10 approved flow: Live -> camera preview -> GO LIVE -> title
     // sheet -> START LIVE. Sheet confirm par YouTube broadcast bane ya
     // manual key chale, ye entry point se yaad rehta hai.
@@ -2083,11 +2120,11 @@ class MainActivity : Activity(), ConnectChecker {
         }
         if (!blueStripReady) return
         val started = state.scoreStarted
-        val team = if (started) state.teamName.trim()
-            .uppercase(Locale.ROOT) else ""
+        // v10.5: score se pehle bhi asal team naam dikhega
+        val team = state.teamName.trim().uppercase(Locale.ROOT)
         val teamWords = team.split(Regex("\\s+"))
             .filter { it.isNotEmpty() }
-        val teamShort = if (!started || team.isBlank()) "" else when {
+        val teamShort = if (team.isBlank()) "" else when {
             teamWords.size > 1 && teamWords.last().all { it.isDigit() } ->
                 teamWords.first().take(1) + teamWords.last()
             teamWords.size > 1 ->
@@ -3025,25 +3062,32 @@ class MainActivity : Activity(), ConnectChecker {
                     }
                     layoutParams = LinearLayout.LayoutParams(dp(28), dp(28))
                 }
+                // v10.2 (Askar): sab notification match-connect
+                // wali ek hi size/design — chaudi text ke hisaab
+                // se nahi badlegi, har card utna hi bada dikhega.
+                val cardW = if (decor.width > 0)
+                    minOf(dp(252), decor.width - dp(32))
+                        .coerceAtLeast(dp(200))
+                    else dp(252)
                 val texts = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        (cardW - dp(61)).coerceAtLeast(dp(120)),
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply { leftMargin = dp(9) }
                     addView(TextView(this@MainActivity).apply {
                         text = titleText; textSize = 13.5f
-                        maxWidth = dp(270)
                         typeface = fontBold; setTextColor(Color.WHITE)
                         letterSpacing = 0.01f; maxLines = 2
+                        ellipsize = android.text.TextUtils.TruncateAt.END
                         includeFontPadding = false
                     })
                     addView(TextView(this@MainActivity).apply {
                         text = subText; textSize = 11f
-                        maxWidth = dp(270)
                         typeface = fontRegular
                         setTextColor(Color.rgb(178, 198, 222))
                         maxLines = 1; includeFontPadding = false
+                        ellipsize = android.text.TextUtils.TruncateAt.END
                         layoutParams = LinearLayout.LayoutParams(
                             LinearLayout.LayoutParams.WRAP_CONTENT,
                             LinearLayout.LayoutParams.WRAP_CONTENT
@@ -3078,9 +3122,10 @@ class MainActivity : Activity(), ConnectChecker {
                         setStroke(dp(1), Color.argb(190, 255, 198, 25))
                     }
                     elevation = dp(14).toFloat()
+                    minimumHeight = dp(54)
                     addView(row); addView(bar)
                     layoutParams = FrameLayout.LayoutParams(
-                        FrameLayout.LayoutParams.WRAP_CONTENT,
+                        cardW,
                         FrameLayout.LayoutParams.WRAP_CONTENT,
                         Gravity.TOP or Gravity.CENTER_HORIZONTAL
                     ).apply {
@@ -3216,15 +3261,81 @@ class MainActivity : Activity(), ConnectChecker {
      *  to the decor view so it survives home/live UI rebuilds. */
     private fun attachChWebView(wv: WebView) {
         try {
+            if (chVerifyOverlay != null && wv.parent != null) {
+                wv.visibility = View.VISIBLE; wv.alpha = 1f
+                wv.onResume(); wv.resumeTimers(); return
+            }
             if (wv.parent == null) {
                 val decor = window.decorView as? android.view.ViewGroup
-                // Index 0 = behind the app UI but fully on-screen/visible.
                 decor?.addView(wv, 0)
             }
             wv.visibility = View.VISIBLE; wv.alpha = 1f
             wv.translationX = 0f; wv.translationY = 0f
             wv.onResume(); wv.resumeTimers()
         } catch (_: Exception) {}
+    }
+
+
+    /** v10.8: Cloudflare tick box saamne — Askar tick karega,
+     *  score aate hi page apne aap peeche. Close dabaye to
+     *  2 minute dobara saamne nahi aayega (baar-baar nahi). */
+    private fun showChVerifyPage() {
+        if (!chConnected || lastChScoreAt > 0) return
+        if (chVerifyOverlay != null) return
+        val now = System.currentTimeMillis()
+        if (now - chVerifyDismissedAt < 120_000) return
+        try {
+            val wv = ensureChWebView()
+            (wv.parent as? android.view.ViewGroup)?.removeView(wv)
+            val root = FrameLayout(this).apply {
+                setBackgroundColor(Color.rgb(7,13,29))
+                isClickable = true; isFocusable = true
+            }
+            val header = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                setBackgroundColor(Color.rgb(7,13,29))
+                setPadding(dp(16), dp(10), dp(12), dp(10))
+            }
+            header.addView(TextView(this).apply {
+                text = "Tap the box to verify — score will update"
+                setTextColor(Color.WHITE); textSize = 15f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                layoutParams = LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            })
+            header.addView(Button(this).apply {
+                text = "Close"; isAllCaps = false
+                setOnClickListener { hideChVerifyPage(dismissed = true) }
+            })
+            root.addView(header, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, dp(64)))
+            wv.isClickable = true; wv.isFocusable = true
+            wv.isFocusableInTouchMode = true
+            root.addView(wv, FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT).apply { topMargin = dp(64) })
+            (window.decorView as? android.view.ViewGroup)?.addView(root,
+                FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
+                    FrameLayout.LayoutParams.MATCH_PARENT))
+            chVerifyOverlay = root; chVerifyShownAt = now
+            wv.onResume(); wv.resumeTimers(); wv.requestFocus()
+        } catch (_: Throwable) {}
+    }
+
+    private fun hideChVerifyPage(dismissed: Boolean = false) {
+        val root = chVerifyOverlay ?: return
+        chVerifyOverlay = null
+        if (dismissed) chVerifyDismissedAt = System.currentTimeMillis()
+        try {
+            val wv = chWebView
+            if (wv != null) {
+                (wv.parent as? android.view.ViewGroup)?.removeView(wv)
+                wv.isClickable = false; wv.isFocusable = false
+                attachChWebView(wv)
+            }
+            (root.parent as? android.view.ViewGroup)?.removeView(root)
+        } catch (_: Throwable) {}
     }
 
     private fun buildHomeUi() {
@@ -6341,23 +6452,41 @@ class MainActivity : Activity(), ConnectChecker {
                 val match = CricHeroes.resolve(pasted)
                 runOnUiThread {
                     chConnecting = false
+                    // v10.4 (Askar recording): wahi match dobara
+                    // CONNECT karne par score saaf ho jata tha aur
+                    // fetch slow ho to strip der tak khaali rehti
+                    // thi. Wahi matchId ho to score/team/lock
+                    // bana rahega, fresh score usi par update hoga.
+                    val sameMatch = chMatch?.matchId == match.matchId &&
+                        state.scoreStarted
                     chMatch = match
                     chConnected = true
                     chPollCount = 0
-                    lastChScoreAt = 0; lastChCheckAt = 0
-                    chFailStreak = 0; lastChSignature = ""
+                    if (!sameMatch) {
+                        lastChScoreAt = 0; lastChCheckAt = 0
+                        lastChSignature = ""
+                    }
+                    chFailStreak = 0
+                    chNoScoreToastShown = sameMatch
                     chConnectAt = System.currentTimeMillis()
                     chPageLoadedAt = chConnectAt
                     lastChChangeAt = chConnectAt; lastChReloadAt = 0
                     chDirectBlocked = 0; chDirectBlockedAt = 0
+                    chBlockedAt = 0; chVerifyDismissedAt = 0
+                    hideChVerifyPage()
                     chLastDirectAt = 0; chTabFlip = false
                     // v4.6: naya match = saaf strip, purana score/naam nahi
+                    if (!sameMatch) {
                     state.scoreStarted = false
                     state.runs = 0; state.wickets = 0; state.legalBalls = 0
                     state.extras = 0; state.target = 0; state.thisOver.clear()
                     state.matchResult = ""; state.matchResultAt = 0L; state.inningsBreak = false
                     state.totalOversKnown = false
-                    state.teamName = ""; state.opponentName = ""
+                    // v10.5: connect hote hi asal team naam strip
+                    // par — score aane tak strip khaali CC nahi
+                    // dikhegi, match juda hai ye saaf dikhega.
+                    state.teamName = match.teamA.uppercase(Locale.ROOT)
+                    state.opponentName = match.teamB.uppercase(Locale.ROOT)
                     state.batter1.name = ""; state.batter2.name = ""
                     state.batter1.runs = -1; state.batter1.balls = -1
                     state.batter2.runs = -1; state.batter2.balls = -1
@@ -6373,6 +6502,7 @@ class MainActivity : Activity(), ConnectChecker {
                     liveYetToBat = emptyList()
                     trackedFall.clear()
                     resetScoreEventState()
+                    }
                     refreshOverlay()
                     val cleanLink = CricHeroes.extractUrl(pasted) ?: pasted
                     if (::chInput.isInitialized) chInput.setText(cleanLink)
@@ -6394,8 +6524,10 @@ class MainActivity : Activity(), ConnectChecker {
                         prefs().edit().putString("live_title", liveTitle)
                             .putString("title_match_link", cleanLink).apply()
                     }
-                    lastThumbnailTeams = ""
-                    selectedThumbnail = null
+                    if (!sameMatch) {
+                        lastThumbnailTeams = ""
+                        selectedThumbnail = null
+                    }
                     refreshThumbnailFromMatch()
                     updateScoreboardCard()
                     val wv = ensureChWebView(); attachChWebView(wv)
@@ -6406,8 +6538,11 @@ class MainActivity : Activity(), ConnectChecker {
                     wv.loadUrl(match.liveUrl) // v4.6: no cache-bust, page settle ho
                     chPollRunning = false
                     startChPolling()
+                    // v10.7: connect par direct fetch nahi —
+                    // pehle page ko shanti se load/verify hone do.
+                    chHandler.postDelayed({ extractChScore() }, 800)
+                    chHandler.postDelayed({ extractChScore() }, 2000)
                 }
-                fetchChDirect(match)
             } catch (e: Exception) {
                 runOnUiThread {
                     chConnecting = false
@@ -6434,11 +6569,21 @@ class MainActivity : Activity(), ConnectChecker {
         // ghumao, warna 8s wala aaram rakho.
         val detailMissing = state.batter1.name.isBlank() ||
             state.batter2.name.isBlank() || state.thisOver.isEmpty()
-        if (now - chLastDirectAt < if (detailMissing) 3_000 else 5_000) return
-        // v6.12: block ke baad hamesha ke liye band nahi — 2 minute
-        // baad phir koshish, warna score kabhi fresh nahi aayega
-        if (chDirectBlocked >= 3 && now - chDirectBlockedAt < 45_000) return
-        if (chDirectBlocked >= 3) chDirectBlocked = 0
+        // v10.4: pehla score aane tak direct fetch jaldi-jaldi,
+        // score aa jaye to aaram wala antar.
+        // v10.6: direct fetch ki bheed kam — har 2s fetch
+        // bot jaisa lag kar page block karwa raha tha.
+        // v10.7: pehla score aane tak direct fetch bilkul
+        // nahi — uske paas browser cookie nahi hoti, woh
+        // har baar block hota tha aur wahi block poori
+        // score page ko bhi bot bana deta tha.
+        if (lastChScoreAt == 0L) return
+        val directGap = if (detailMissing) 15_000L else 20_000L
+        if (now - chLastDirectAt < directGap) return
+        // v6.12: block ke baad hamesha ke liye band nahi — v10.4
+        // me rukawat 45s se 15s, warna khaali strip der tak rehti thi
+        if (chDirectBlocked >= 2 && now - chDirectBlockedAt < 60_000) return
+        if (chDirectBlocked >= 2) chDirectBlocked = 0
         if (!chFetchRunning.compareAndSet(false, true)) return
         chLastDirectAt = now
         // v4.7: bowler/this-over summary (bowling table) aur commentary
@@ -6472,11 +6617,12 @@ class MainActivity : Activity(), ConnectChecker {
         }
         thread {
             try {
-                // v6.12: cache-bust — CDN purana page na de
-                val r = CricHeroes.fetchWithCode(
-                    directUrl + "?_cc=" + System.currentTimeMillis())
+                val r = CricHeroes.fetchWithCode(directUrl)
                 val blocked = r.code == 403 || CricHeroes.isBlockedPage(r.body)
                 if (blocked) {
+                    // v10.7: direct block se score page ko
+                    // blocked mat mano — page apne cookie se
+                    // chal rahi hai. Sirf direct roko.
                     chDirectBlocked++
                     chDirectBlockedAt = System.currentTimeMillis()
                     runOnUiThread {
@@ -6530,21 +6676,42 @@ class MainActivity : Activity(), ConnectChecker {
                 // par ek batch chalte hue dusra nahi — 3s se zyada
                 // atke tabhi naya batch, aur seq guard se purana
                 // batch baad me aakar naye score ko nahi dhakega.
-                if ((!window.__ccAt || Date.now() - window.__ccAt > 1000) &&
+                var __ccChallenge = /just a moment|verify you are human|cloudflare|सुरक्षा वेरिफ़िकेशन|वेरिफ़ाई कर रहा/i.test((document.title||'') + ' ' + ((document.body&&document.body.innerText)||'').substring(0,2000));
+                if (__ccChallenge) { window.__ccBlocked = Date.now(); }
+                if (!__ccChallenge && (!window.__ccAt || Date.now() - window.__ccAt > 1200) &&
                     (!window.__ccBusyAt ||
-                     Date.now() - window.__ccBusyAt > 3000)) {
+                     Date.now() - window.__ccBusyAt > 2500)) {
                   window.__ccAt = Date.now();
                   window.__ccBusyAt = Date.now();
                   var seq = (window.__ccSeq || 0) + 1;
                   window.__ccSeq = seq;
                   var paths = [];
+                  // v10.5 ROOT CAUSE (Askar: match connect, title
+                  // auto, par strip khaali): pehle sirf
+                  // __NEXT_DATA__ wala JSON route tha. Naye page
+                  // par woh hissa hota hi nahi, to page ke andar
+                  // se score kabhi aata hi nahi tha aur bahar
+                  // wala direct fetch block ho jata tha. Ab page
+                  // ke andar se hi live/summary/scorecard page
+                  // fresh laate hain — browser ke cookie ke saath,
+                  // isliye block nahi hota, aur un page ke andar
+                  // asal score hota hai.
+                  try {
+                    // v10.6: ek baar me EK page — pehle har
+                    // 1.5s me 3 bade page + direct fetch ja
+                    // raha tha, wahi bheed page ko block
+                    // karwa rahi thi. Tab baari-baari ghumega.
+                    var base2 = location.pathname.replace(/\/(summary|live|scorecard|commentary)\/?$/,'');
+                    var tabs2 = ['/live','/summary','/scorecard','/commentary'];
+                    window.__ccTab = ((window.__ccTab || 0) + 1) % tabs2.length;
+                    paths.push(base2 + tabs2[window.__ccTab]);
+                  } catch(e) {}
                   try {
                     var nd0 = document.getElementById('__NEXT_DATA__');
                     var ndj = nd0 ? JSON.parse(nd0.textContent) : null;
                     if (ndj && ndj.buildId) {
                       var base = location.pathname.replace(/\/(summary|live|scorecard|commentary)\/?$/,'');
                       paths.push('/_next/data/' + ndj.buildId + base + '/live.json');
-                      paths.push('/_next/data/' + ndj.buildId + base + '/commentary.json');
                       paths.push('/_next/data/' + ndj.buildId + base + '/summary.json');
                     }
                   } catch(e) {}
@@ -6557,23 +6724,46 @@ class MainActivity : Activity(), ConnectChecker {
                           paths.indexOf(u) < 0) paths.push(u);
                     });
                   } catch(e) {}
-                  paths = paths.slice(0, 4);
+                  paths = paths.slice(0, 3);
                   if (paths.length) {
                     var jobs = paths.map(function(target){
                       // v6.12: har baar fresh — cache wala purana
                       // score hi strip par chipka rehta tha
-                      var sep = target.indexOf('?') >= 0 ? '&' : '?';
-                      return fetch(target + sep + '_cc=' + Date.now(),
+                      return fetch(target,
                         {credentials:'include', cache:'no-store',
-                        headers:{'Accept':'application/json',
+                        headers:{'Accept':'text/html,application/json',
                         'Cache-Control':'no-cache'}})
                         .then(function(r){ return r.text(); })
-                        .then(function(t){ return t.substring(0, 200000); })
+                        .then(function(t){
+                          // v10.6: block wala page pehchano aur
+                          // bade HTML ki jagah sirf dikhai dene
+                          // wala text + script data bhejo —
+                          // har second 7 lakh akshar parse karna
+                          // phone ko sust kar raha tha.
+                          if (/just a moment|verify you are human|attention required|cloudflare|सुरक्षा वेरिफ़िकेशन|वेरिफ़ाई कर रहा/i.test(t.substring(0,6000))) {
+                            window.__ccBlocked = Date.now();
+                            return '';
+                          }
+                          window.__ccBlocked = 0;
+                          try {
+                            var doc = new DOMParser().parseFromString(t, 'text/html');
+                            var scr = '';
+                            var ss2 = doc.querySelectorAll('script');
+                            for (var k = 0; k < ss2.length && scr.length < 60000; k++) {
+                              var st = ss2[k].textContent || '';
+                              if (st.length > 40 && /score|batter|bowler|wicket|over/i.test(st))
+                                scr += st.substring(0, 30000) + '\n';
+                            }
+                            doc.querySelectorAll('script,style').forEach(function(n){ n.remove(); });
+                            var bodyText = doc.body ? (doc.body.textContent || '') : '';
+                            return (bodyText.substring(0, 60000) + '\n' + scr);
+                          } catch(e2) { return t.substring(0, 120000); }
+                        })
                         .catch(function(e){ return ''; });
                     });
                     Promise.all(jobs).then(function(parts){
                       if (window.__ccSeq === seq) {
-                        window.__cc = parts.join('\n').substring(0, 600000);
+                        window.__cc = parts.join('\n').substring(0, 150000);
                         window.__ccBusyAt = 0;
                       }
                     }).catch(function(e){
@@ -6589,23 +6779,30 @@ class MainActivity : Activity(), ConnectChecker {
               var scripts = '';
               try {
                 var nd = document.getElementById('__NEXT_DATA__');
-                if (nd) scripts += (nd.textContent || '').substring(0, 400000) + '\n';
+                if (nd) scripts += (nd.textContent || '').substring(0, 80000) + '\n';
                 var ss = document.querySelectorAll('script');
-                for (var i = 0; i < ss.length && scripts.length < 700000; i++) {
+                for (var i = 0; i < ss.length && scripts.length < 90000; i++) {
                   if (ss[i] === nd) continue;
                   var t = ss[i].textContent || '';
-                  if (t.length > 20) scripts += t.substring(0, 200000) + '\n';
+                  if (t.length > 20 && /score|batter|bowler|wicket/i.test(t)) scripts += t.substring(0, 40000) + '\n';
                 }
               } catch(e) {}
-              var text = document.body ? document.body.innerText : '';
+              var text = document.body ? (document.body.innerText || '') : '';
+              // v10.4: peeche chhupi WebView me innerText kabhi
+              // khaali aata hai jabki page load hai — tab
+              // textContent se score padho.
+              if (text.length < 200 && document.body) {
+                text = (document.body.textContent || '').substring(0, 200000);
+              }
               return JSON.stringify({
                 title: document.title || '',
                 url: location.href || '',
                 ready: document.readyState || '',
-                text: text,
+                text: text.substring(0, 40000),
                 meta: (meta ? meta.content : '') + ' ' + (og ? og.content : ''),
-                next: scripts.substring(0, 700000),
+                next: scripts.substring(0, 90000),
                 html: window.__cc || '',
+                blocked: window.__ccBlocked ? '1' : '',
                 code: ''
               });
             })()
@@ -6631,9 +6828,16 @@ class MainActivity : Activity(), ConnectChecker {
                 chDebug = "page loading"
                 return@evaluateJavascript
             }
-            if (CricHeroes.isBlockedPage(text) ||
+            if (obj.optString("blocked") == "1" ||
+                CricHeroes.isBlockedPage(text) ||
                 CricHeroes.isBlockedPage(obj.optString("title"))) {
-                chDebug = "page blocked, retrying"
+                // Pehla block time rakho — har second naya
+                // time likhne se 60s wali shanti kabhi khatm
+                // hi nahi hoti thi.
+                if (chBlockedAt == 0L ||
+                    System.currentTimeMillis() - chBlockedAt > 60_000)
+                    chBlockedAt = System.currentTimeMillis()
+                chDebug = "score page verifying"
                 chRetryBtn?.visibility = View.VISIBLE
                 updateChStatusLine()
                 return@evaluateJavascript
@@ -6666,6 +6870,7 @@ class MainActivity : Activity(), ConnectChecker {
                 parsed.thisOver.isNotEmpty() ||
                 parsed.scorecardBatters.isNotEmpty()) applyChScore(parsed)
             else if (lastChScoreAt == 0L) {
+                chBlockedAt = 0; hideChVerifyPage()
                 chDebug = if (text.length < 300) "page loading (text ${text.length})"
                           else "page OK, no score yet"
                 updateChStatusLine()
@@ -6843,10 +7048,16 @@ class MainActivity : Activity(), ConnectChecker {
                 a.bowlerWickets = b.bowlerWickets
             if (b.bowlerBalls > a.bowlerBalls) a.bowlerBalls = b.bowlerBalls
         }
-        if (bOverOk && (a.thisOver.isEmpty() ||
-            b.legalBalls >= a.legalBalls &&
-                b.thisOver.count { it != "WD" && it != "NB" } >
-                    a.thisOver.count { it != "WD" && it != "NB" }))
+        // v10.2 This Over bug: over badalte hi nayi list chhoti
+        // hoti hai (purani 6, nayi 1) — sirf lambi list lene se
+        // purane over ki gendein chipki rehti thi. Current over
+        // ki exact legal gendon wali nayi list hamesha lo.
+        val aOverLegal = a.thisOver.count { it != "WD" && it != "NB" }
+        val wantOverLegal = if (!a.hasScore || a.legalBalls <= 0) bOverLegal
+            else if (a.legalBalls % 6 == 0) 6 else a.legalBalls % 6
+        if (bOverOk && !bBehind && (a.thisOver.isEmpty() ||
+            bOverLegal == wantOverLegal && aOverLegal > wantOverLegal ||
+            b.legalBalls >= a.legalBalls && bOverLegal > aOverLegal))
             a.thisOver = b.thisOver
         if (!bBehind && b.scorecardBatters.size > a.scorecardBatters.size)
             a.scorecardBatters = b.scorecardBatters
@@ -6877,6 +7088,7 @@ class MainActivity : Activity(), ConnectChecker {
     }
 
     private fun applyChScore(p: CricHeroes.LiveScore) {
+        if (p.hasScore) { chBlockedAt = 0; hideChVerifyPage() }
         // v6.86 (Askar video): result aa gaya to score freeze —
         // purana snapshot (34/1) aur final (72/7) baari-baari
         // aakar strip blink kar rahe the. Result ke baad koi
@@ -7210,10 +7422,31 @@ class MainActivity : Activity(), ConnectChecker {
         // v6.61: aadhi list bhi lo (jo gend mili woh dikhe),
         // bas current over se zyada legal gend na ho aur
         // maujooda list se chhoti na ho.
+        // v10.2 This Over bug: over badla to nayi list lo, chahe
+        // woh purani 6 gendon se chhoti ho. Exact current-over
+        // list bhi purani lambi list ki jagah legi.
+        val prevDisplayOver = when {
+            prevLegalBalls <= 0 -> -1
+            prevLegalBalls % 6 == 0 -> prevLegalBalls / 6 - 1
+            else -> prevLegalBalls / 6
+        }
+        val newDisplayOver = when {
+            state.legalBalls <= 0 -> -1
+            state.legalBalls % 6 == 0 -> state.legalBalls / 6 - 1
+            else -> state.legalBalls / 6
+        }
+        val overChanged = p.hasScore && prevLegalBalls >= 0 &&
+            p.legalBalls > prevLegalBalls &&
+            newDisplayOver > prevDisplayOver
+        val oldLegalInOver = state.thisOver.count {
+            it != "WD" && it != "NB" }
+        val exactCurrentList = pLegalInOver ==
+            (if (inOverNow == 0) 6 else inOverNow)
         val thisOverAccept = p.thisOver.isNotEmpty() &&
             pLegalInOver in 1..(if (inOverNow == 0) 6 else inOverNow) &&
-            pLegalInOver >= state.thisOver.count {
-                it != "WD" && it != "NB" } &&
+            (overChanged || exactCurrentList &&
+                oldLegalInOver > pLegalInOver ||
+                pLegalInOver >= oldLegalInOver) &&
             // v6.60: W wali gend wickets se zyada ho to dusra
             // snapshot hai — 3/0 ke saath W nahi dikhega.
             p.thisOver.count { it == "W" } <= state.wickets &&
@@ -7223,13 +7456,18 @@ class MainActivity : Activity(), ConnectChecker {
                 } > state.runs)
         if (thisOverAccept) {
             state.thisOver.clear(); state.thisOver.addAll(p.thisOver)
-        } else if (p.hasScore && !stale && prevLegalBalls >= 0 &&
+        } else if (overChanged && p.thisOver.isEmpty()) {
+            // Naye over ki pehli gend aa gayi par list nahi mili:
+            // purane over ki gendein naye over me mat dikhao.
+            state.thisOver.clear()
+        }
+        if (!thisOverAccept && p.hasScore && !stale && prevLegalBalls >= 0 &&
             p.legalBalls == prevLegalBalls + 1 &&
             p.runs - prevRuns in 0..6 && p.wickets - prevWickets in 0..1) {
             // v5.2: page se gendein na milein to score ke asal badlav se
             // gend jodo (1 legal ball, run/wicket ka farak) — gole
             // khali nahi rahenge, aur ye fake nahi, dekha hua score hai.
-            if (prevLegalBalls % 6 == 0 && inOverNow != 0)
+            if (overChanged || prevLegalBalls % 6 == 0 && inOverNow != 0)
                 state.thisOver.clear()
             if (state.thisOver.count { it != "WD" && it != "NB" } <
                 if (inOverNow == 0) 6 else inOverNow)
@@ -7387,7 +7625,11 @@ class MainActivity : Activity(), ConnectChecker {
         }
         // v4.0: a parsed score always clears "Waiting", even when the
         // score is unchanged since the previous poll/reconnect.
-        if (p.hasScore) lastChScoreAt = lastChCheckAt
+        if (p.hasScore) {
+            lastChScoreAt = lastChCheckAt
+            chNoScoreToastShown = false
+            chBlockedAt = 0
+        }
         updateChStatusLine(p.statusLine)
         chRetryBtn?.visibility = View.GONE
         refreshOverlay(); updateScoreboardCard()
@@ -8921,68 +9163,105 @@ class MainActivity : Activity(), ConnectChecker {
         return ThumbnailRenderer.render(thumbnailDesign, teamA, teamB, tournamentName, thumbnailOvers())
     }
 
-    // ---------- v6.16 End animation ----------
-    /** END confirm ke baad: Askar ke background par logo zoom +
-     *  THANKS FOR WATCHING, stream ke andar bhi (overlay bitmap se)
-     *  aur phone screen par bhi, bina music ke. ~3.4 second
-     *  baad live band hokar home. Dobara END dabne par kuch nahi. */
+    // ---------- v10.2 End stream HTML ----------
+    /** END confirm ke baad Askar ki nayi thanks HTML file exact
+     *  full-screen chalegi — phone par WebView se aur live stream
+     *  ke andar usi WebView ke frame overlay se. File asset me
+     *  byte-to-byte hai; design/animation me koi badlav nahi.
+     *  HTML ki 8-second background animation poori hone par live
+     *  band hokar home. Page load na ho to purani end screen. */
     private fun showEndAnimationThenStop() {
         if (endAnimationRunning) return
         endAnimationRunning = true
-        // v6.33 Askar: phone ghumane par END screen saath ghume
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_FULL_SENSOR
         userEndingLive = true
         countdownRunning = false
         countdownHandler.removeCallbacksAndMessages(null)
         countdownText?.visibility = View.GONE
         val wasStreaming = ::camera.isInitialized && camera.isStreaming
-        // v6.34 Askar: music hata diya — END animation bina awaaz
-        // v6.37 Askar approved: landscape end screen, logo chota,
-        // THANKS FOR WATCHING / SEE YOU IN THE NEXT MATCH — design same
         val bgBmp = try {
             BitmapFactory.decodeResource(resources, R.drawable.end_screen)
         } catch (_: Exception) { null }
-        val logoBmp: Bitmap? = null
         val decor = window.decorView as? FrameLayout
-        val screenImg = ImageView(this).apply {
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            setBackgroundColor(Color.rgb(5, 16, 46))
+        val container = FrameLayout(this).apply {
+            setBackgroundColor(Color.rgb(1, 5, 32))
             layoutParams = FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT)
-            isClickable = true // animation ke time neeche ke button na dabein
+            isClickable = true
         }
-        try { decor?.addView(screenImg) } catch (_: Exception) {}
+        val fallbackImg = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setBackgroundColor(Color.rgb(1, 5, 32))
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT)
+        }
+        if (bgBmp != null) fallbackImg.setImageBitmap(bgBmp)
+        container.addView(fallbackImg)
+        val webView = WebView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT)
+            setBackgroundColor(Color.TRANSPARENT)
+            isClickable = false; isFocusable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+            setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+            settings.javaScriptEnabled = false
+            settings.domStorageEnabled = false
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = false
+            settings.textZoom = 100
+            webViewClient = WebViewClient()
+            loadUrl("file:///android_asset/criccast-thanks.html")
+        }
+        endAnimWebView = webView
+        container.addView(webView)
+        try { decor?.addView(container) } catch (_: Exception) {}
         val startedAt = System.currentTimeMillis()
         val frame = object : Runnable {
             override fun run() {
-                val t = (System.currentTimeMillis() - startedAt) / 3400f
-                if (t >= 1f || isFinishing || isDestroyed) {
-                    finishEndAnimation(screenImg, wasStreaming)
+                val elapsed = System.currentTimeMillis() - startedAt
+                if (elapsed >= 8250 || isFinishing || isDestroyed) {
+                    finishEndAnimation(container, wasStreaming)
                     return
                 }
-                val bmp = renderEndCard(bgBmp, logoBmp, t.coerceIn(0f, 1f))
-                screenImg.setImageBitmap(bmp)
-                if (wasStreaming) {
+                if (wasStreaming && webView.width > 0 && webView.height > 0) {
                     try {
+                        val bmp = Bitmap.createBitmap(
+                            streamWidth.coerceAtLeast(640),
+                            streamHeight.coerceAtLeast(360),
+                            Bitmap.Config.ARGB_8888)
+                        val canvas = Canvas(bmp)
+                        canvas.drawColor(Color.rgb(1, 5, 32))
+                        canvas.scale(
+                            bmp.width.toFloat() / webView.width,
+                            bmp.height.toFloat() / webView.height)
+                        webView.draw(canvas)
                         ensureFilter()
                         overlayFilter.setImage(bmp)
                     } catch (_: Exception) {}
                 }
-                endAnimHandler.postDelayed(this, 66)
+                endAnimHandler.postDelayed(this, 100)
             }
         }
         endAnimHandler.post(frame)
     }
 
-    private fun finishEndAnimation(screenImg: ImageView, wasStreaming: Boolean) {
+    private fun finishEndAnimation(screenView: View, wasStreaming: Boolean) {
+        if (!endAnimationRunning) return
+        endAnimationRunning = false
         endAnimHandler.removeCallbacksAndMessages(null)
-        try { (screenImg.parent as? FrameLayout)?.removeView(screenImg) }
+        try {
+            endAnimWebView?.stopLoading()
+            endAnimWebView?.destroy()
+        } catch (_: Exception) {}
+        endAnimWebView = null
+        try { (screenView.parent as? FrameLayout)?.removeView(screenView) }
         catch (_: Exception) {}
         try { endAnimPlayer?.stop() } catch (_: Exception) {}
         try { endAnimPlayer?.release() } catch (_: Exception) {}
         endAnimPlayer = null
-        endAnimationRunning = false
         if (wasStreaming || streamStarting) {
             stopRecordingIfAny()
             try { if (::camera.isInitialized) camera.stopStream() }
@@ -9298,18 +9577,6 @@ class MainActivity : Activity(), ConnectChecker {
         // v6.83: Askar ki CRIC CAST wali strip, safed kone
         // transparent, design same-to-same background.
         // v6.87: Askar purple-cyan strip, safed kone transparent.
-        // v6.53: har strip ke matching REPLAY blast card
-        if (StripRenderer.replayCardBitmaps.isEmpty()) {
-            fun card(res: Int) = try {
-                BitmapFactory.decodeResource(resources, res,
-                    BitmapFactory.Options().apply { inScaled = false })
-            } catch (_: Exception) { null }
-            StripRenderer.replayCardBitmaps = mapOf(
-                19 to card(R.drawable.replay_card_dark_blue),
-                15 to card(R.drawable.replay_card_dark_blue)
-            ).filterValues { it != null }
-                .mapValues { it.value!! }
-        }
         val p = prefs()
         // v5.4: sirf Navy Yellow Live strip hai — purani chuni strip
         // jo bhi ho, hamesha yahi lagegi.
