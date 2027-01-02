@@ -634,6 +634,11 @@ class MainActivity : Activity(), ConnectChecker {
     private var webOverlayOn = false
     private var webOverlayBig = false
     private var webOverlayView: WebView? = null
+    // v10.9 (Askar): web window haath se ghaseet kar kahin bhi
+    // rakho, kone se size bada-chhota karo; jagah/size save rahe.
+    private var webOverlayBox: FrameLayout? = null
+    private var webBoxXF = -1f; private var webBoxYF = -1f
+    private var webBoxWF = -1f; private var webBoxHF = -1f
     private val webHandler = Handler(Looper.getMainLooper())
     private val webCapture = object : Runnable {
         override fun run() {
@@ -4611,6 +4616,7 @@ class MainActivity : Activity(), ConnectChecker {
         root.addView(wv, 0) // behind camera preview, JS stays alive
         attachChWebView(wv)
         addLiveControls(root)
+        if (webOverlayOn) attachWebOverlayBox(root)
         setContentView(root)
     }
 
@@ -6228,10 +6234,12 @@ class MainActivity : Activity(), ConnectChecker {
     /** v6.5 Web overlay panel: URL paste karo (Paste button), galat
      *  link ho to saaf English me batao, crash kabhi nahi. */
     private fun showWebOverlayPanel() {
+        webOverlayBig = prefs().getBoolean("web_overlay_big", webOverlayBig)
         val (dialog, layout) = settingsPanel("Web Overlay")
         layout.addView(label(
-            "Paste a web page link. The page will show in a small " +
-                "window over the camera and in the live stream.",
+            "Paste a web page link. The page will show in a window " +
+                "over the camera and in the live stream. Drag the top " +
+                "bar to move it, drag the corner to change its size.",
             14f, Color.WHITE, bold = false))
         val urlInput = input("Web page link (https://…)",
             prefs().getString("web_overlay_url", "") ?: "")
@@ -6250,9 +6258,13 @@ class MainActivity : Activity(), ConnectChecker {
                         msg.text = "Nothing copied yet. Copy a link first, " +
                             "then tap Paste Link."
                     } else {
-                        urlInput.setText(clip)
-                        msg.text = ""
-                        toast("Link pasted")
+                        val fixed = normalizeWebUrl(clip)
+                        urlInput.setText(fixed ?: clip)
+                        urlInput.setSelection(urlInput.text.length)
+                        msg.text = if (fixed == null)
+                            "This link looks wrong. Copy the full link " +
+                                "and try again." else ""
+                        if (fixed != null) toast("Link pasted")
                     }
                 } catch (_: Exception) {
                     msg.text = "Paste failed. Type or paste the link in the box."
@@ -6261,7 +6273,15 @@ class MainActivity : Activity(), ConnectChecker {
         })
         layout.addView(label("Window size", 13f, muted, bold = false))
         layout.addView(chipRow(listOf("Small", "Big"),
-            if (webOverlayBig) 1 else 0) { i -> webOverlayBig = i == 1 })
+            if (webOverlayBig) 1 else 0) { i ->
+            webOverlayBig = i == 1
+            prefs().edit().putBoolean("web_overlay_big", webOverlayBig).apply()
+            if (webOverlayBig) { webBoxWF = 0.55f; webBoxHF = 0.62f }
+            else { webBoxWF = 0.36f; webBoxHF = 0.44f }
+            saveWebBoxGeometry()
+            (webOverlayBox?.parent as? FrameLayout)?.let {
+                applyWebOverlayGeometry(it) }
+        })
         layout.addView(actionButton("Show Web Page", yellow).apply {
             setOnClickListener {
                 val raw = urlInput.text.toString().trim()
@@ -6289,81 +6309,254 @@ class MainActivity : Activity(), ConnectChecker {
         dialog.show()
     }
 
-    /** Link sudharna: https:// na ho to jodo, khali/galti par null. */
+    /** Link sudharna: copy kiye hue text me se link nikalo,
+     *  https:// na ho to jodo, lamba ticker link bhi chalega. */
     private fun normalizeWebUrl(raw: String): String? {
-        var u = raw.trim().trim('"', '\'', '<', '>')
-        if (u.isBlank() || u.contains(" ") || !u.contains(".")) return null
+        var u = raw.trim()
+        val found = Regex("https?://\\S+", RegexOption.IGNORE_CASE)
+            .find(u)?.value
+            ?: Regex("(?:www\\.)?[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+\\S*")
+                .find(u)?.value
+            ?: return null
+        u = found.trim().trim('"', '\'', '<', '>', '(', ')', '[', ']',
+            '{', '}', ',', ';')
+        if (u.isBlank()) return null
         if (!u.startsWith("http://", true) && !u.startsWith("https://", true))
             u = "https://$u"
         return try {
             val parsed = java.net.URL(u)
-            if (parsed.host.isNullOrBlank() || !parsed.host.contains("."))
-                null else u
+            val host = parsed.host ?: return null
+            if (host.isBlank() || (!host.contains(".") &&
+                    host != "localhost")) null else u
         } catch (_: Exception) { null }
+    }
+
+    private fun loadWebBoxGeometry() {
+        if (webBoxXF >= 0f) return
+        val p = prefs()
+        webOverlayBig = p.getBoolean("web_overlay_big", false)
+        webBoxXF = p.getFloat("web_box_x", 0.615f)
+        webBoxYF = p.getFloat("web_box_y", 0.05f)
+        webBoxWF = p.getFloat("web_box_w", if (webOverlayBig) 0.55f else 0.36f)
+        webBoxHF = p.getFloat("web_box_h", if (webOverlayBig) 0.62f else 0.44f)
+    }
+
+    private fun saveWebBoxGeometry() {
+        if (webBoxXF < 0f) return
+        prefs().edit()
+            .putFloat("web_box_x", webBoxXF).putFloat("web_box_y", webBoxYF)
+            .putFloat("web_box_w", webBoxWF).putFloat("web_box_h", webBoxHF)
+            .putBoolean("web_overlay_big", webOverlayBig).apply()
+    }
+
+    /** v10.9: dikhne wali web window — upar drag wali patti + x,
+     *  neeche kone par size wala handle, navy/yellow design. */
+    private fun ensureWebOverlayBox(): FrameLayout {
+        webOverlayBox?.let { return it }
+        val box = FrameLayout(this).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.argb(235, 4, 24, 48))
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(2), yellow)
+            }
+            elevation = dp(10).toFloat()
+        }
+        val headerH = dp(34)
+        val header = FrameLayout(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, headerH)
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(10, 42, 77))
+                cornerRadius = dp(10).toFloat()
+            }
+        }
+        header.addView(TextView(this).apply {
+            text = "\u283F  Web Overlay — drag to move"
+            setTextColor(yellow); textSize = 12.5f; typeface = fontBold
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), 0, dp(40), 0)
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.MATCH_PARENT)
+        })
+        header.addView(TextView(this).apply {
+            text = "\u00D7"; setTextColor(Color.WHITE); textSize = 20f
+            typeface = fontBold; gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(200, 40, 40)); shape = GradientDrawable.OVAL
+            }
+            layoutParams = FrameLayout.LayoutParams(dp(26), dp(26)).apply {
+                gravity = Gravity.END or Gravity.CENTER_VERTICAL
+                marginEnd = dp(5)
+            }
+            setOnClickListener { stopWebOverlay() }
+        })
+        var downX = 0f; var downY = 0f; var startXF = 0f; var startYF = 0f
+        header.setOnTouchListener { v, e ->
+            val root = box.parent as? FrameLayout ?: return@setOnTouchListener false
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = e.rawX; downY = e.rawY
+                    startXF = webBoxXF; startYF = webBoxYF
+                    box.bringToFront(); true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (root.width > 0 && root.height > 0) {
+                        webBoxXF = (startXF + (e.rawX - downX) / root.width)
+                            .coerceIn(0f, (1f - webBoxWF).coerceAtLeast(0f))
+                        webBoxYF = (startYF + (e.rawY - downY) / root.height)
+                            .coerceIn(0f, (1f - webBoxHF).coerceAtLeast(0f))
+                        applyWebOverlayGeometry(root)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    saveWebBoxGeometry(); true
+                }
+                else -> false
+            }
+        }
+        box.addView(header)
+        var wv = webOverlayView
+        if (wv == null) {
+            wv = WebView(this).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                settings.loadWithOverviewMode = true
+                settings.useWideViewPort = true
+                setBackgroundColor(Color.TRANSPARENT)
+                webViewClient = WebViewClient()
+            }
+            webOverlayView = wv
+        }
+        (wv.parent as? android.view.ViewGroup)?.removeView(wv)
+        wv.layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT).apply {
+            topMargin = headerH; leftMargin = dp(2)
+            rightMargin = dp(2); bottomMargin = dp(2)
+        }
+        box.addView(wv)
+        val grip = TextView(this).apply {
+            text = "\u2922"; setTextColor(Color.BLACK); textSize = 17f
+            typeface = fontBold; gravity = Gravity.CENTER
+            background = GradientDrawable().apply {
+                setColor(yellow); cornerRadius = dp(9).toFloat()
+            }
+            layoutParams = FrameLayout.LayoutParams(dp(36), dp(36)).apply {
+                gravity = Gravity.END or Gravity.BOTTOM
+            }
+        }
+        var gDownX = 0f; var gDownY = 0f; var gStartW = 0f; var gStartH = 0f
+        grip.setOnTouchListener { v, e ->
+            val root = box.parent as? FrameLayout ?: return@setOnTouchListener false
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    gDownX = e.rawX; gDownY = e.rawY
+                    gStartW = webBoxWF; gStartH = webBoxHF
+                    box.bringToFront(); true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (root.width > 0 && root.height > 0) {
+                        webBoxWF = (gStartW + (e.rawX - gDownX) / root.width)
+                            .coerceIn(0.18f, (1f - webBoxXF).coerceAtLeast(0.18f))
+                        webBoxHF = (gStartH + (e.rawY - gDownY) / root.height)
+                            .coerceIn(0.20f, (1f - webBoxYF).coerceAtLeast(0.20f))
+                        applyWebOverlayGeometry(root)
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    saveWebBoxGeometry(); captureWebOverlay(); true
+                }
+                else -> false
+            }
+        }
+        box.addView(grip)
+        webOverlayBox = box
+        return box
+    }
+
+    private fun attachWebOverlayBox(root: FrameLayout) {
+        loadWebBoxGeometry()
+        val box = ensureWebOverlayBox()
+        (box.parent as? android.view.ViewGroup)?.removeView(box)
+        box.visibility = View.VISIBLE
+        root.addView(box)
+        root.post { applyWebOverlayGeometry(root) }
+    }
+
+    /** Window ki jagah/size screen par lagao aur stream filter ko
+     *  bilkul wahi jagah/size do, taaki live me bhi wahi dikhe. */
+    private fun applyWebOverlayGeometry(root: FrameLayout) {
+        try {
+            loadWebBoxGeometry()
+            val box = webOverlayBox ?: return
+            val rw = if (root.width > 0) root.width
+                else resources.displayMetrics.widthPixels
+            val rh = if (root.height > 0) root.height
+                else resources.displayMetrics.heightPixels
+            webBoxWF = webBoxWF.coerceIn(0.18f, 1f)
+            webBoxHF = webBoxHF.coerceIn(0.20f, 1f)
+            webBoxXF = webBoxXF.coerceIn(0f, (1f - webBoxWF).coerceAtLeast(0f))
+            webBoxYF = webBoxYF.coerceIn(0f, (1f - webBoxHF).coerceAtLeast(0f))
+            val bw = (webBoxWF * rw).toInt().coerceAtLeast(dp(160))
+            val bh = (webBoxHF * rh).toInt().coerceAtLeast(dp(120))
+            val bx = (webBoxXF * rw).toInt()
+            val by = (webBoxYF * rh).toInt()
+            box.layoutParams = FrameLayout.LayoutParams(bw, bh).apply {
+                gravity = Gravity.TOP or Gravity.START
+                leftMargin = bx; topMargin = by
+            }
+            box.requestLayout()
+            val headerH = dp(34); val pad = dp(2)
+            val webW = (bw - pad * 2).coerceAtLeast(1)
+            val webH = (bh - headerH - pad).coerceAtLeast(1)
+            webFilter.setScale(webW * 100f / rw, webH * 100f / rh)
+            webFilter.setPosition((bx + pad) * 100f / rw,
+                (by + headerH) * 100f / rh)
+        } catch (_: Exception) {}
     }
 
     private fun startWebOverlay(url: String) {
         try {
             if (!liveMode) { toast("Open Preview or Live first"); return }
             val root = (openGlView.parent as? FrameLayout) ?: return
-            var wv = webOverlayView
-            if (wv == null) {
-                wv = WebView(this).apply {
-                    settings.javaScriptEnabled = true
-                    settings.domStorageEnabled = true
-                    settings.loadWithOverviewMode = true
-                    settings.useWideViewPort = true
-                    webViewClient = WebViewClient()
-                    // camera ke peeche chhupa rahe, sirf tasveer stream me jaye
-                    layoutParams = FrameLayout.LayoutParams(dp(640), dp(400))
-                }
-                webOverlayView = wv
-            }
-            (wv.parent as? android.view.ViewGroup)?.removeView(wv)
-            root.addView(wv, 0)
-            wv.measure(
-                View.MeasureSpec.makeMeasureSpec(dp(640),
-                    View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(dp(400),
-                    View.MeasureSpec.EXACTLY))
-            wv.layout(0, 0, dp(640), dp(400))
-            wv.loadUrl(url)
+            attachWebOverlayBox(root)
+            webOverlayView?.loadUrl(url)
             webOverlayOn = true
             ensureFilter()
             if (!webFilterAdded && ::camera.isInitialized) {
                 camera.glInterface.addFilter(webFilter)
                 webFilterAdded = true
             }
-            applyWebOverlaySize()
+            applyWebOverlayGeometry(root)
             webHandler.removeCallbacks(webCapture)
             webHandler.postDelayed(webCapture, 1200)
-            toast("Web page ON — loading…")
+            toast("Web page ON — drag the top bar to move it")
         } catch (_: Exception) {
             toast("Web page could not open. Check the link and try again.")
         }
-    }
-
-    private fun applyWebOverlaySize() {
-        try {
-            if (webOverlayBig) webFilter.setScale(55f, 55f)
-            else webFilter.setScale(36f, 36f)
-            webFilter.setPosition(TranslateTo.TOP_RIGHT)
-        } catch (_: Exception) {}
     }
 
     private fun captureWebOverlay() {
         try {
             val wv = webOverlayView ?: return
             if (!::camera.isInitialized) return
-            val bmp = Bitmap.createBitmap(dp(640), dp(400),
-                Bitmap.Config.ARGB_8888)
+            val vw = wv.width; val vh = wv.height
+            if (vw <= 0 || vh <= 0) return
+            val scale = minOf(1f, 960f / vw)
+            val bw = (vw * scale).toInt().coerceAtLeast(1)
+            val bh = (vh * scale).toInt().coerceAtLeast(1)
+            val bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888)
             val canvas = Canvas(bmp)
-            canvas.drawColor(Color.WHITE)
+            canvas.scale(scale, scale)
             wv.draw(canvas)
             if (!webFilterAdded) {
                 camera.glInterface.addFilter(webFilter)
                 webFilterAdded = true
-                applyWebOverlaySize()
+                (webOverlayBox?.parent as? FrameLayout)?.let {
+                    applyWebOverlayGeometry(it) }
             }
             webFilter.setImage(bmp)
         } catch (_: Exception) { /* page abhi taiyaar nahi, phir try hoga */ }
@@ -6378,10 +6571,12 @@ class MainActivity : Activity(), ConnectChecker {
         } catch (_: Exception) {}
         webFilterAdded = false
         try { webOverlayView?.loadUrl("about:blank") } catch (_: Exception) {}
+        webOverlayBox?.let {
+            it.visibility = View.GONE
+            (it.parent as? android.view.ViewGroup)?.removeView(it)
+        }
         toast("Web page OFF")
     }
-
-
 
     private fun showChromaPanel() {
         val (dialog, layout) = settingsPanel("🟩 Camera Chroma Key")
